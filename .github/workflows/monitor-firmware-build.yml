@@ -62,6 +62,8 @@ jobs:
           arduino-cli compile --fqbn "${{ matrix.fqbn }}:PartitionScheme=min_spiffs,FlashMode=dio" \
             --build-property "compiler.cpp.extra_flags=${{ matrix.flags }}" \
             --output-dir out sketch/monitor_elehant_v3_2_36
+          # разметка своя (partitions.csv): программа должна помещаться в раздел 0x1D0000
+          size=$(stat -c %s out/monitor_elehant_v3_2_36.ino.bin); echo "Image $size of 1900544"; test "$size" -le 1900544
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

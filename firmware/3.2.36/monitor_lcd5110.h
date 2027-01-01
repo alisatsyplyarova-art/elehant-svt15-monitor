@@ -66,6 +66,16 @@ class Svt15Lcd {
     lcd_.display();
   }
 
+  void setUpdateCode(const char*) {}       // код обновления на этом экране не помещается, он есть в Serial
+  void showUpdate(int pct, const char*) {
+    char b[16];
+    snprintf(b, sizeof(b), "Update %d%%", pct);
+    lcd_.clearDisplay();
+    lcd_.setCursor(0, 8);  lcd_.print(b);
+    lcd_.setCursor(0, 24); lcd_.print("Keep power on");
+    lcd_.display();
+  }
+
   void showSearching() {
     lcd_.clearDisplay();
     lcd_.setCursor(0, 8);  lcd_.print("Searching");

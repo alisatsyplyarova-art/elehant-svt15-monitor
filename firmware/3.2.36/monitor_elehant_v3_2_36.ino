@@ -65,6 +65,7 @@
 #include "monitor_captive.h"
 #include "monitor_buttons.h"
 #include "monitor_service.h"
+#include "monitor_ota.h"
 
 #if DISPLAY_TYPE == DISPLAY_LCD5110
   #include "monitor_lcd5110.h"
@@ -87,6 +88,7 @@ CaptiveDns captive;
 MeterCfgStore store;
 TelegramManager tg;
 ServiceMenu svc;
+OtaManager ota;
 Buttons buttons;
 #if !SVT_BLE_NIMBLE
 BLEScan* scan;
@@ -271,8 +273,11 @@ void setup() {
 
   heapNote("ble");
   wifi.begin(resetAp);                  // точка доступа
-  web.begin(&meters, &wifi, &clk, &history, &alerts, &store, &tg);
-  svc.begin(&wifi);            // WEB-интерфейс
+  web.begin(&meters, &wifi, &clk, &history, &alerts, &store, &tg);   // WEB-интерфейс
+  ota.begin(&web.server(), history.ok(), [](int pct, const char* text) { display.showUpdate(pct, text); },
+            []() { meters.save(); });   // обновление по воздуху: страница /update
+  display.setUpdateCode(ota.code());
+  svc.begin(&wifi);
 #if SVT_FAKE_INTERNET
   captive.begin();                      // DNS точки доступа: любое имя -> адрес платы
 #endif
@@ -326,6 +331,7 @@ void loop() {
   // окно информации закрывается само через минуту; тревога и меню важнее
   if (infoPage && (svc.active() || alerts.visibleCount() > 0 || millis() - infoMs > 60000UL)) infoPage = 0;
   svc.loop();
+  ota.loop();
   tg.loop();
 
   // экран

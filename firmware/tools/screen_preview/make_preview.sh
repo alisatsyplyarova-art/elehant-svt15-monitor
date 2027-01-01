@@ -10,7 +10,7 @@ python3 - "$out" <<'P'
 import glob, os, sys
 from PIL import Image
 out = sys.argv[1]
-names = "boot boot2 two number temp host hostlong hostap worst one water heat alarm weak reminder strip strip2 info1 info2 info0 search menu confirm".split()
+names = "boot boot2 two number temp host hostlong hostap worst one water heat alarm weak reminder strip strip2 info1 info2 info0 search menu confirm update".split()
 sizes = sorted({os.path.basename(p).split("_")[0] for p in glob.glob(out + "/*.ppm")})
 for s in sizes:
     w, h = map(int, s.split("x"))

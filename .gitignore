@@ -15,6 +15,7 @@ build/
 # Local history / user data
 elehant_history.csv
 *.csv
+!partitions.csv
 
 # Flash dumps (Wi-Fi password, Telegram token)
 backup*.bin
