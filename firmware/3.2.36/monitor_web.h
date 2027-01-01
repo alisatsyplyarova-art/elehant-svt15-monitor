@@ -4,6 +4,7 @@
 //   /wifi        точка доступа и домашний Wi-Fi
 //   /api/scan    поиск Wi-Fi сетей (асинхронно)
 #pragma once
+#include <stdarg.h>
 #include <WebServer.h>
 #include "monitor_common.h"
 #include "monitor_meters.h"
@@ -15,46 +16,83 @@
 #include "monitor_telegram.h"
 #include "monitor_qrjs.h"
 
-static const char SVT_PAGE_STYLE[] = R"rawliteral(
-<style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--mut:#666;--line:#ddd;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--acc:#1a3a6b;--chip:#eef2f8}
-@media(prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eaeaea;--mut:#9a9a9a;--line:#333;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#8ab4f8;--chip:#1e2530}}
-*{box-sizing:border-box}
-body{margin:0;padding:10px 12px 28px;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);-webkit-text-size-adjust:100%}
-h1{font-size:20px;margin:6px 0 8px}
-h2{font-size:17px;margin:18px 0 8px;color:var(--acc)}
-nav{display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:6px 0 10px;margin:0 -12px 6px;padding-left:12px;padding-right:12px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
-nav a{flex:0 0 auto;padding:9px 14px;border-radius:18px;background:var(--chip);color:var(--fg);text-decoration:none;font-size:14px;white-space:nowrap}
-.mut{color:var(--mut);font-size:13px;margin:8px 0}
-.wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
-table{border-collapse:collapse;width:100%;font-size:15px}
-th,td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-th{font-size:13px;color:var(--mut);font-weight:600}
-/* Три тарифные ячейки равной ширины и увеличенного размера */
-#t th:nth-child(3),#t th:nth-child(4),#t th:nth-child(5),#t td.tariff{width:12%;min-width:112px;text-align:center;font-size:16px;font-weight:700}
-#t td.tariff1{color:#e58a32}#t td.tariff2{color:#18a9c5}#t td.tariff3{color:#b56bd6}
-.l0{color:var(--ok);font-weight:600}.l1{color:var(--warn);font-weight:600}.l2{color:var(--bad);font-weight:600}
-label{display:block;margin:10px 0 4px;font-size:15px}
-input:not([type=checkbox]):not([type=radio]),select{font:inherit;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);margin:0 0 10px;min-height:44px}
-input[type=checkbox],input[type=radio]{-webkit-appearance:checkbox;appearance:checkbox;width:22px;height:22px;margin:0 10px 0 0;vertical-align:middle;accent-color:var(--acc);cursor:pointer;flex:0 0 auto}
-input[type=radio]{-webkit-appearance:radio;appearance:radio}
-label input[type=checkbox]{display:inline-block}
-button{font:inherit;font-size:16px;width:100%;min-height:48px;padding:12px 16px;margin:8px 0;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600}
-button:active{opacity:.8}
-button[disabled]{opacity:.5}
-form{margin:0}
-.box{max-width:560px;width:100%;margin:0 auto}
+// Одна вёрстка для телефона и компьютера. Всё внутри прошивки: через точку доступа интернета нет,
+// поэтому внешних шрифтов, картинок и библиотек быть не должно.
+static const char SVT_PAGE_STYLE[] = R"rawliteral(<style>
+:root{color-scheme:light dark;--bg:#f2f4f7;--card:#fff;--fg:#16191d;--mut:#5d6570;--line:#dfe3e8;--ok:#157a3c;--warn:#8a5a00;--bad:#c22630;--acc:#1f5fbf;--sec:#e6ecf5;--tot:#147850;--hot:#b4500f;--cold:#1b65a6;--old:#69727d}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1215;--card:#1a1f24;--fg:#eceff2;--mut:#9ba5b0;--line:#2d343c;--ok:#4cc274;--warn:#e0a83a;--bad:#ff7b78;--acc:#2f6fd0;--sec:#28313c}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;padding:12px 12px calc(84px + env(safe-area-inset-bottom));font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);overflow-wrap:anywhere}
+main{max-width:620px;margin:0 auto}
+h1{font-size:22px;line-height:1.25;margin:4px 0 12px}
+h2{font-size:17px;margin:0 0 8px}
 p{margin:8px 0}
 a{color:var(--acc)}
-@media(min-width:700px){button{width:auto;padding:12px 22px}input:not([type=checkbox]):not([type=radio]),select{max-width:420px}}
-@media(max-width:420px){body{font-size:15px}h1{font-size:18px}nav a{padding:8px 11px;font-size:13px}th,td{padding:7px 5px;font-size:14px}}
-</style>
-)rawliteral";
-
-// Меню страниц и скрипт автосинхронизации времени с браузером
-#define SVT_NAV_HTML \
-  "<nav><a href=\"/\">Счётчики</a><a href=\"/alarms\">Тревоги</a><a href=\"/history\">История</a><a href=\"/time\">Время</a>" \
-  "<a href=\"/memory\">Память</a><a href=\"/meters\">Настройки</a><a href=\"/telegram\">Telegram</a><a href=\"/wifi\">Wi-Fi</a></nav>"
+@media(prefers-color-scheme:dark){a{color:#8ab8ff}}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;background:var(--card);border-top:1px solid var(--line);padding:0 4px env(safe-area-inset-bottom)}
+nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:60px;color:var(--mut);text-decoration:none;font-size:12px}
+nav a.on{color:var(--fg);font-weight:600;box-shadow:inset 0 3px var(--acc)}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.back{display:inline-flex;align-items:center;min-height:44px;margin:-6px 0 0;padding-right:12px;text-decoration:none}
+.card,details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
+.mut{color:var(--mut);font-size:14px}
+.msg{border-left:4px solid var(--ok);font-weight:600}.msg.err{border-color:var(--bad)}
+.top{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:10px}
+.pill{flex:none;font-size:13px;font-weight:600;padding:4px 10px;border-radius:12px;background:var(--sec)}
+.l0{color:var(--ok)}.l1{color:var(--warn)}.l2{color:var(--bad)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two>*{min-width:0}
+.val{border-radius:10px;padding:9px 11px;color:#fff;background:var(--old);font-size:13px;min-width:0}
+.val b{display:block;font-size:clamp(20px,6.4vw,27px);line-height:1.25;font-variant-numeric:tabular-nums}
+.val small{font-size:13px;font-weight:400}
+.c0{background:var(--tot)}.c1{background:var(--hot)}.c2{background:var(--cold)}.old .val{background:var(--old)}
+.line{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.two .line b{font-size:20px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px;margin-top:12px;font-size:15px}
+.facts span{display:block;font-size:12px;color:var(--mut)}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line)}.kv:last-child{border:0}.kv span{color:var(--mut)}.kv b{text-align:right;font-weight:600}
+.list{padding:0 14px}
+.list a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:9px 0;color:var(--fg);text-decoration:none;border-bottom:1px solid var(--line)}.list a:last-child{border:0}
+.list a:after{content:"";flex:none;width:8px;height:8px;border:solid var(--mut);border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:3px}
+.list .mut{display:block}
+summary{font-size:17px;font-weight:600;cursor:pointer;margin:-14px;padding:15px 14px}details[open] summary{margin-bottom:0}
+label{display:block;margin:12px 0 5px;font-size:15px}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--mut);border-radius:10px;background:var(--bg);margin:0;min-width:0}
+input[type=date],input[type=datetime-local]{-webkit-appearance:none;appearance:none;padding:10px 8px}
+.ck{display:flex;align-items:center;gap:12px;min-height:48px;margin:0;font-size:16px;cursor:pointer}
+.ck input{-webkit-appearance:none;appearance:none;flex:none;order:2;margin-left:auto;position:relative;width:50px;height:30px;min-height:0;padding:0;border:0;border-radius:15px;background:var(--old);cursor:pointer}
+.ck input:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:12px;background:#fff;transition:left .15s}
+.ck input:checked{background:var(--ok)}.ck input:checked:after{left:23px}
+@media(prefers-color-scheme:dark){.ck input:checked{background:#218a48}}
+.ck input[type=radio]{order:0;margin:0;width:26px;height:26px;border:2px solid var(--mut);background:none}
+.ck input[type=radio]:after{display:none}.ck input[type=radio]:checked{border:8px solid var(--acc);background:#fff}
+.num{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;color:var(--mut)}.num input{flex:none;width:104px;text-align:right;color:var(--fg)}
+.th{border-bottom:1px solid var(--line);padding:4px 0}
+button,.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;padding:10px 14px;margin:12px 0 0;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
+.sec{background:var(--sec);color:var(--fg)}.red{background:#c22630}
+button:active,.btn:active{opacity:.75}button[disabled]{opacity:.5}
+:focus-visible{outline:3px solid #6aa5ff;outline-offset:2px}
+.chips{display:flex;gap:8px;margin-bottom:10px}.chips button{margin:0;min-height:46px;padding:8px 2px;font-size:15px}
+.nets button{justify-content:space-between;margin-top:8px;text-align:left;font-weight:400}
+table{border-collapse:collapse;width:100%;font-size:15px}
+#qr{width:200px;max-width:100%;background:#fff;padding:6px;margin:12px auto}
+@media(max-width:699px){
+#ht thead{display:none}#ht,#ht tbody{display:block}
+#ht tr{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:3px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+#ht td{grid-column:span 2}
+#ht td:nth-child(2){text-align:right;color:var(--mut);font-size:14px}
+#ht td:nth-child(3),#ht td:nth-child(4){font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+#ht td:nth-child(4){text-align:right}#ht .no{visibility:hidden}
+#ht td:nth-child(n+3):before{content:attr(data-l);display:block;font-size:12px;font-weight:400;color:var(--mut)}
+#ht td:nth-child(n+5){grid-column:span 1;font-size:13px}
+}
+@media(min-width:700px){
+body{padding:76px 20px 32px}nav{bottom:auto;top:0;justify-content:center;border:0;border-bottom:1px solid var(--line)}
+nav a{flex:0 0 auto;flex-direction:row;min-height:54px;padding:0 18px;font-size:15px}nav a.on{box-shadow:inset 0 -3px var(--acc)}
+main.wide{max-width:980px}.facts{grid-template-columns:repeat(5,1fr)}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}th{font-size:13px;color:var(--mut)}
+}
+</style>)rawliteral";
 
 // Если время на плате не установлено или расходится больше чем на 60 минут, браузер передаёт своё
 #define SVT_SYNC_JS \
@@ -63,38 +101,61 @@ a{color:var(--acc)}
   "headers:{'Content-Type':'application/x-www-form-urlencoded'}," \
   "body:'epoch='+n+'&tz='+(-new Date().getTimezoneOffset())});}}catch(e){}})();"
 
+// Кнопка отправки гаснет после нажатия: ответ может идти несколько секунд, второе нажатие не нужно
+#define SVT_FORM_JS \
+  "document.addEventListener('submit',e=>{const b=e.submitter;if(b)setTimeout(()=>{b.disabled=true},0)});" \
+  "addEventListener('pageshow',e=>{if(e.persisted)document.querySelectorAll('button[disabled]').forEach(b=>b.disabled=false)});"
+
 static const char SVT_PAGE_MAIN[] = R"rawliteral(<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Monitor Elehant</title>
 )rawliteral";
 
-static const char SVT_PAGE_MAIN_BODY[] = R"rawliteral(</head><body>
-<h1>Monitor Elehant</h1>
-<nav><a href="/">Счётчики</a><a href="/alarms">Тревоги</a><a href="/history">История</a><a href="/time">Время</a><a href="/memory">Память</a><a href="/meters">Настройки</a><a href="/telegram">Telegram</a><a href="/wifi">Wi-Fi</a></nav>
-<div class="mut" id="info">Загрузка...</div>
-<div class="wrap"><table id="t"><thead><tr>
-<th>Тип</th><th>SN</th><th>Тариф 1</th><th>Тариф 2</th><th>ОБ</th><th>Батарея</th><th>Темп.</th><th>RSSI</th><th>Качество</th><th>Получено</th><th>Статус</th>
-</tr></thead><tbody></tbody></table></div>
+// Меню: четыре раздела, на телефоне внизу под пальцем, на широком экране сверху
+enum SvtTab : uint8_t { TAB_METERS = 0, TAB_ALARMS, TAB_HISTORY, TAB_SETTINGS, TAB_COUNT };
+struct SvtNavItem { const char* url; const char* name; const char* icon; };
+static const SvtNavItem SVT_NAV[TAB_COUNT] = {
+  {"/", "Счётчики", "<path d=\"M12 3s7 7 7 11a7 7 0 0 1-14 0c0-4 7-11 7-11z\"/>"},
+  {"/alarms", "Тревоги", "<path d=\"M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4\"/>"},
+  {"/history", "История", "<path d=\"M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6\"/>"},
+  {"/meters", "Настройки", "<path d=\"M4 7h9M17 7h3M4 17h3M11 17h9\"/><circle cx=\"15\" cy=\"7\" r=\"2\"/><circle cx=\"9\" cy=\"17\" r=\"2\"/>"},
+};
+
+static const char SVT_PAGE_MAIN_BODY[] = R"rawliteral(<h1>Monitor Elehant</h1>
+<div class="card msg err" id="err" hidden>Нет связи с прибором. Показаны последние полученные данные.</div>
+<div id="list"><p class="mut">Загрузка...</p></div>
+<p class="mut" id="info"></p>
 <script>
+const $=i=>document.getElementById(i);
 const TN={1:'Газ',2:'Вода',4:'Тепло'};
 const ST={'OK':'Норма','LOW BAT':'Батарея','NO DATA':'Нет данных','MEMORY':'Из памяти','WEAK BLE':'Слабый сигнал'};
 function age(s){if(s<60)return s+' с';if(s<3600)return Math.floor(s/60)+' мин';if(s<86400)return Math.floor(s/3600)+' ч';return Math.floor(s/86400)+' д';}
-function vol(x,u){return x===null?'—':x+' '+u;}
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
+function val(c,name,x,m){const d=el('div','val '+c,name),b=el('b','',x===null?'—':x.toFixed(m.dec));
+ if(x!==null)b.append(el('small','',m.unit=='GJ'?' ГДж':' м³'));d.append(b);return d;}
+function card(m){
+ const c=el('div','card'+(m.st=='NO DATA'||m.st=='MEMORY'?' old':'')),h=el('div','top'),n=el('div'),v=el('div','two'),f=el('div','facts'),w=m.type==2;
+ n.append(el('b','',TN[m.type]||m.type),el('span','mut',' № '+m.sn));
+ h.append(n,el('span','pill l'+m.lv,ST[m.st]||m.st));
+ if(m.two)v.append(val('c0','Общий',m.total,m),val('c1',m.n1||(w?'Горячая':'Тариф 1'),m.t1,m),val('c2 line',m.n2||(w?'Холодная':'Тариф 2'),m.t2,m));
+ else v.append(val('c0 line',m.n1||'Показания',m.t1,m));
+ [['Батарея',m.bat+' %'],['Температура',m.temp===null?'—':m.temp+' °C'],['Получено',age(m.age)+' назад'],['Сигнал',m.rssi+' dBm'],['Качество',m.q<0?'—':m.q+' %']]
+ .forEach(x=>{const d=el('div');d.append(el('span','',x[0]),x[1]);f.append(d);});
+ c.append(h,v,f);return c;}
 async function load(){
+ const a=new AbortController(),k=setTimeout(()=>a.abort(),8000);
  try{
-  const d=await (await fetch('/api/meters')).json();
-  document.getElementById('info').textContent='Версия '+d.ver+' · свободно ОЗУ '+Math.round(d.heap/1024)+' КБ (минимум '+Math.round(d.minheap/1024)+' КБ) · работает '+Math.floor(d.up/60)+' мин'+(d.sta?' · Wi-Fi: '+d.sta:'');
-  const tb=document.querySelector('#t tbody');tb.innerHTML='';
-  if(!d.meters.length){const tr=tb.insertRow();const td=tr.insertCell();td.colSpan=11;td.textContent='Счётчики не найдены, идёт поиск...';}
-  d.meters.forEach(m=>{
-   const tr=tb.insertRow();
-   const c=[TN[m.type]||m.type,m.sn,vol(m.t1,m.unit),m.two?vol(m.t2,m.unit):'',m.total===null?'':vol(m.total,m.unit),m.bat+' %',m.temp===null?'—':m.temp+' °C',m.rssi,m.q<0?'—':m.q+' %',age(m.age),ST[m.st]||m.st];
-   c.forEach((x,i)=>{const td=tr.insertCell();td.textContent=x;if(i>=2&&i<=4)td.className='tariff tariff'+(i-1);if(i==10)td.className='l'+m.lv;});
-  });
- }catch(e){document.getElementById('info').textContent='Нет связи с устройством';}
+  const d=await(await fetch('/api/meters',{signal:a.signal})).json();
+  $('info').textContent='Версия '+d.ver+' · свободно ОЗУ '+Math.round(d.heap/1024)+' КБ (минимум '+Math.round(d.minheap/1024)+' КБ) · работает '+(d.up<3600?Math.floor(d.up/60)+' мин':age(d.up))+(d.sta?' · Wi-Fi '+d.sta:'');
+  $('list').replaceChildren(...(d.meters.length?d.meters.map(card):[el('div','card','Счётчики не найдены, идёт поиск...')]));
+  $('err').hidden=true;
+ }catch(e){$('err').hidden=false;}
+ clearTimeout(k);
 }
-load();setInterval(load,5000);
+// следующий запрос только после ответа на прошлый, при погашенном экране телефона плату не опрашиваем
+(async function tick(){if(!document.hidden)await load();setTimeout(tick,5000);})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 </script>
 )rawliteral";
 
@@ -229,14 +290,101 @@ class Svt15Web {
                       u.c_str(), server_.client().remoteIP().toString().c_str());
   }
 
-  void handleRoot() {
+  // ---------- отдача страниц: через буфер out_, без больших String ----------
+  // Мелкие куски копятся и уходят одним пакетом: быстрее по Wi-Fi и не дробит память платы.
+  void flushOut() {
+    if (outLen_) server_.sendContent(out_, outLen_);   // пустой кусок завершил бы HTTP-ответ
+    outLen_ = 0;
+  }
+  void put(const char* s) {
+    size_t n = strlen(s);
+    if (outLen_ + n > sizeof(out_)) flushOut();
+    if (n > sizeof(out_)) { server_.sendContent(s, n); return; }
+    memcpy(out_ + outLen_, s, n);
+    outLen_ += n;
+  }
+  void put(const String& s) { put(s.c_str()); }
+  void putf(const char* fmt, ...) __attribute__((format(printf, 2, 3))) {
+    char b[600];
+    va_list a;
+    va_start(a, fmt);
+    int n = vsnprintf(b, sizeof(b), fmt, a);
+    va_end(a);
+    if (n >= (int)sizeof(b)) SVT_SERIAL.println("WEB: putf cut");   // строка не поместилась: видно в журнале
+    put(b);
+  }
+
+  void pageHead(SvtTab tab, const char* title = nullptr, const char* msg = nullptr, bool sub = false, bool wide = false) {
+    outLen_ = 0;
     server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
     server_.send(200, "text/html; charset=utf-8", "");
-    server_.sendContent(SVT_PAGE_MAIN);
-    server_.sendContent(SVT_PAGE_STYLE);
-    server_.sendContent(SVT_PAGE_MAIN_BODY);
-    server_.sendContent("<script>" SVT_SYNC_JS "</script></body></html>");
+    put(SVT_PAGE_MAIN);
+    put(SVT_PAGE_STYLE);
+    put("</head><body><nav>");
+    for (uint8_t i = 0; i < TAB_COUNT; i++) {
+      putf("<a href=\"%s\"%s><svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">", SVT_NAV[i].url,
+           i == tab ? " class=\"on\" aria-current=\"page\"" : "");
+      put(SVT_NAV[i].icon);
+      put("</svg>");
+      put(SVT_NAV[i].name);
+      put("</a>");
+    }
+    put(wide ? "</nav><main class=\"wide\">" : "</nav><main>");
+    if (sub) put("<a class=\"back\" href=\"/meters\">‹ Настройки</a>");
+    if (title) { put("<h1>"); put(title); put("</h1>"); }
+    if (msg && msg[0]) {
+      bool err = strncmp(msg, "Ошибка", strlen("Ошибка")) == 0 || strncmp(msg, "Не ", strlen("Не ")) == 0;
+      put(err ? "<div class=\"card msg err\" role=\"alert\">" : "<div class=\"card msg\" role=\"status\">");
+      put(esc(String(msg)));
+      put("</div>");
+    }
+  }
+
+  // url: адрес самой страницы. После отправки формы он встаёт в строку браузера,
+  // чтобы обновление страницы не отправило форму второй раз.
+  void pageFoot(const char* url = nullptr) {
+    put("</main><script>");
+    if (url && server_.method() == HTTP_POST) { put("history.replaceState(null,'','"); put(url); put("');"); }
+    put(SVT_FORM_JS SVT_SYNC_JS "</script></body></html>");
+    flushOut();
     server_.sendContent("");
+  }
+
+  // Части форм
+  void putCheck(const char* name, const char* label, bool on) {
+    putf("<label class=\"ck\"><input type=\"checkbox\" name=\"%s\" value=\"1\"%s>", name, on ? " checked" : "");
+    put(label);
+    put("</label>");
+  }
+  void putNum(const char* name, const char* label, long lo, long hi, long v) {
+    put("<label class=\"num\">");
+    put(label);
+    // у телефонной цифровой клавиатуры может не быть минуса: для таких полей оставляем обычную
+    putf("<input name=\"%s\" type=\"number\"%s min=\"%ld\" max=\"%ld\" value=\"%ld\" required></label>", name,
+         lo < 0 ? "" : " inputmode=\"numeric\"", lo, hi, v);
+  }
+  void putMeterIds(uint8_t type, uint32_t sn) {
+    putf("<input type=\"hidden\" name=\"t\" value=\"%u\"><input type=\"hidden\" name=\"sn\" value=\"%lu\">",
+         (unsigned)type, (unsigned long)sn);
+  }
+  void putKv(const char* k, const String& v) {
+    put("<div class=\"kv\"><span>"); put(k); put("</span><b>"); put(esc(v)); put("</b></div>");
+  }
+
+  static const char* typeRu(uint8_t t) { return t == 1 ? "Газ" : (t == 4 ? "Тепло" : "Вода"); }
+  // Название тарифа как на экране прибора: у воды горячая и холодная
+  const char* tariffRu(const MeterData& m, uint8_t which) {
+    const char* c = store_->customName(m.type, m.id, which);
+    if (c[0]) return c;
+    if (!m.twoTariff) return "Показания";
+    if (m.type == 2) return which == 1 ? "Горячая" : "Холодная";
+    return which == 1 ? "Тариф 1" : "Тариф 2";
+  }
+
+  void handleRoot() {
+    pageHead(TAB_METERS);
+    put(SVT_PAGE_MAIN_BODY);
+    pageFoot();
   }
 
   void handleMeters() {
@@ -264,12 +412,16 @@ class Svt15Web {
       snprintf(buf, sizeof(buf),
                "%s{\"type\":%u,\"sn\":%lu,\"model\":%u,\"two\":%s,\"unit\":\"%s\","
                "\"t1\":%s,\"t2\":%s,\"total\":%s,\"temp\":%s,\"bat\":%u,\"fw\":%.1f,\"rssi\":%d,"
-               "\"age\":%lu,\"q\":%d,\"st\":\"%s\",\"lv\":%d}",
+               "\"age\":%lu,\"q\":%d,\"st\":\"%s\",\"lv\":%d,\"dec\":%u,",
                first ? "" : ",", m.type, (unsigned long)m.id, m.model,
                m.twoTariff ? "true" : "false", svt15Unit(m.type), t1, t2, total, tp,
                m.battery, m.fw, m.rssi,
-               (unsigned long)(svt15AgeMs(m, millis()) / 1000UL), svt15Quality(m), st, (int)lvl);
+               (unsigned long)(svt15AgeMs(m, millis()) / 1000UL), svt15Quality(m), st, (int)lvl, (unsigned)m.dec);
       server_.sendContent(buf);
+      // названия тарифов, заданные пользователем (пусто: страница подставит своё)
+      String nm = String("\"n1\":\"") + jsonEsc(String(store_->customName(m.type, m.id, 1))) + "\",\"n2\":\"" +
+                  jsonEsc(String(store_->customName(m.type, m.id, 2))) + "\"}";
+      server_.sendContent(nm);
       first = false;
     }
     server_.sendContent("]}");
@@ -277,70 +429,66 @@ class Svt15Web {
   }
 
   void handleWifi(const char* msg) {
-    String h;
-    h.reserve(3500);
-    h += SVT_PAGE_MAIN;
-    h += SVT_PAGE_STYLE;
-    h += "</head><body><h1>Monitor Elehant</h1>"
-         SVT_NAV_HTML
-         "<div class=\"box\">";
-    if (msg && msg[0]) { h += "<p><b>"; h += msg; h += "</b></p>"; }
-
-    // ---- точка доступа ----
-    h += "<h2>Точка доступа</h2><p class=\"mut\">IP: ";
-    h += wifi_->apIp();
-    h += "</p><form method=\"POST\" action=\"/wifi/save\">"
-         "<label>SSID (1-32 символа)</label><input name=\"ssid\" maxlength=\"32\" value=\"";
-    h += esc(wifi_->apSsid());
-    h += "\"><label>Пароль (8-63 символа)</label><input name=\"pass\" maxlength=\"63\" value=\"";
-    h += esc(wifi_->apPass());
-    h += "\"><button type=\"submit\">Сохранить</button></form>"
-         "<p class=\"mut\">После сохранения точка доступа перезапустится, переподключитесь с новыми данными.</p>";
+    pageHead(TAB_SETTINGS, "Wi-Fi", msg, true);
 
     // ---- домашний Wi-Fi ----
-    h += "<h2>Домашний Wi-Fi</h2><p class=\"mut\">Состояние: ";
+    put("<div class=\"card\"><h2>Домашняя сеть</h2>");
     if (!wifi_->staEnabled() || wifi_->staSsid().length() == 0) {
-      if (wifi_->staSsid().length() > 0) h += "отключено (снята галочка «Подключаться к этой сети»)";
-      else h += "отключено";
+      putKv("Состояние", wifi_->staSsid().length() > 0 ? "отключена" : "не настроена");
     } else if (wifi_->staConnected()) {
-      h += "подключено к ";
-      h += esc(wifi_->staSsid());
-      h += ", IP ";
-      h += wifi_->staIp();
-      h += ", сигнал ";
-      h += String(wifi_->staRssi());
-      h += " dBm";
+      putKv("Подключено к", wifi_->staSsid());
+      putKv("Адрес прибора", wifi_->staIp());
+      putKv("Сигнал", String(wifi_->staRssi()) + " dBm");
     } else {
-      h += "не подключено к ";
-      h += esc(wifi_->staSsid());
-      h += ": ";
-      h += wifi_->staReasonText();
+      putKv("Нет связи с", wifi_->staSsid());
+      putKv("Причина", wifi_->staReasonText());
     }
-    h += "</p><form method=\"POST\" action=\"/wifi/sta\">"
-         "<label>Сеть (SSID)</label><input name=\"ssid\" maxlength=\"32\" list=\"nets\" autocomplete=\"off\" value=\"";
-    h += esc(wifi_->staSsid());
-    h += "\"><datalist id=\"nets\"></datalist>"
-         "<button type=\"button\" id=\"scan\">Найти сети</button> <span class=\"mut\" id=\"scanst\"></span>"
-         "<label>Пароль (8-63 символа; пусто: не менять для той же сети, для новой сети без пароля)</label>"
-         "<input name=\"pass\" type=\"password\" maxlength=\"63\" autocomplete=\"new-password\">"
-         "<label><input type=\"checkbox\" name=\"en\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"";
-    if (wifi_->staEnabled() || wifi_->staSsid().length() == 0) h += " checked";   // при первой настройке галочка уже стоит
-    h += ">Подключаться к этой сети</label>"
-         "<button type=\"submit\">Сохранить</button></form>"
-         "<p class=\"mut\">ESP32 работает только в диапазоне 2.4 ГГц, сети 5 ГГц не подходят. "
-         "Когда подключена домашняя сеть, канал точки доступа подстраивается под неё, "
-         "подключение к AP может кратковременно прерваться.</p>"
-         "</div><script>"
-         "const b=document.getElementById('scan'),st=document.getElementById('scanst');"
-         "b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';"
-         "for(let i=0;i<12;i++){try{const d=await(await fetch('/api/scan')).json();"
-         "if(d.state=='done'){const dl=document.getElementById('nets');dl.innerHTML='';"
-         "d.nets.forEach(n=>{const o=document.createElement('option');o.value=n.s;o.label=n.s+' ('+n.r+' dBm)';dl.appendChild(o);});"
-         "st.textContent='Найдено: '+d.nets.length+', выберите в поле SSID';b.disabled=false;return;}}catch(e){}"
-         "await new Promise(r=>setTimeout(r,1500));}"
-         "st.textContent='Не удалось выполнить поиск';b.disabled=false;};"
-         "</script><script>" SVT_SYNC_JS "</script></body></html>";
-    server_.send(200, "text/html; charset=utf-8", h);
+    put("<button type=\"button\" class=\"sec\" id=\"scan\">Найти сети</button><div class=\"mut\" id=\"scanst\" role=\"status\"></div>"
+        "<div class=\"nets\" id=\"nets\"></div><form method=\"POST\" action=\"/wifi/sta\">"
+        "<label for=\"ssid\">Название сети</label><input id=\"ssid\" name=\"ssid\" maxlength=\"32\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" value=\"");
+    put(esc(wifi_->staSsid()));
+    put("\"><label for=\"pw\">Пароль</label>"
+        "<input id=\"pw\" name=\"pass\" type=\"password\" maxlength=\"63\" autocomplete=\"new-password\" autocapitalize=\"none\" spellcheck=\"false\">"
+        "<p class=\"mut\">Для той же сети оставьте пустым, пароль не изменится.</p>"
+        "<label class=\"ck\"><input type=\"checkbox\" id=\"see\">Показать пароль</label>");
+    putCheck("en", "Подключаться к этой сети", wifi_->staEnabled() || wifi_->staSsid().length() == 0);   // при первой настройке уже включено
+    put("<button type=\"submit\">Сохранить</button></form>"
+        "<p class=\"mut\">Подходят только сети 2,4 ГГц.</p></div>");
+
+    // ---- точка доступа ----
+    put("<div class=\"card\"><h2>Сеть прибора</h2>");
+    putKv("Состояние", wifi_->apOn() ? "включена" : "выключена");
+    if (wifi_->apOn()) putKv("Адрес", wifi_->apIp());
+#if SVT_AP_OFF_MIN > 0
+    putf("<p class=\"mut\">Выключается через %d мин после подключения к домашней сети. "
+         "Если домашняя сеть пропала, включается снова через минуту.</p>", (int)SVT_AP_OFF_MIN);
+#endif
+    put("<form method=\"POST\" action=\"/wifi/save\"><label for=\"as\">Название сети</label>"
+        "<input id=\"as\" name=\"ssid\" maxlength=\"32\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" required value=\"");
+    put(esc(wifi_->apSsid()));
+    put("\"><label for=\"ap\">Пароль, от 8 символов</label>"
+        "<input id=\"ap\" name=\"pass\" minlength=\"8\" maxlength=\"63\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" required value=\"");
+    put(esc(wifi_->apPass()));
+    put("\"><button type=\"submit\">Сохранить</button></form>"
+        "<p class=\"mut\">После сохранения сеть прибора перезапустится, подключитесь к ней заново.</p></div>");
+
+    put(R"wifi(<script>
+const $=i=>document.getElementById(i),b=$('scan'),st=$('scanst');
+$('see').onchange=e=>{$('pw').type=e.target.checked?'text':'password';};
+b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').replaceChildren();
+ for(let i=0;i<12;i++){
+  try{const d=await(await fetch('/api/scan')).json();
+   if(d.state=='done'){
+    const seen=new Set(),l=d.nets.sort((x,y)=>y.r-x.r).filter(n=>!seen.has(n.s)&&seen.add(n.s));
+    l.forEach(n=>{const o=document.createElement('button'),s=document.createElement('span');o.type='button';o.className='sec';
+     o.textContent=n.s;s.className='mut';s.textContent=n.r+' dBm';o.append(s);
+     o.onclick=()=>{$('ssid').value=n.s;$('pw').value='';$('nets').replaceChildren();st.textContent='';$('pw').focus();};$('nets').append(o);});
+    st.textContent=l.length?'Выберите сеть:':'Сети не найдены';b.disabled=false;return;}
+  }catch(e){}
+  await new Promise(r=>setTimeout(r,1500));}
+ st.textContent='Не удалось выполнить поиск';b.disabled=false;};
+</script>)wifi");
+    pageFoot("/wifi");
   }
 
   void handleWifiSave() {
@@ -403,20 +551,6 @@ class Svt15Web {
     server_.sendContent("");
   }
 
-// ---------- новые страницы: потоковая отдача, без больших String ----------
-  void pageHead() {
-    server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
-    server_.send(200, "text/html; charset=utf-8", "");
-    server_.sendContent(SVT_PAGE_MAIN);
-    server_.sendContent(SVT_PAGE_STYLE);
-    server_.sendContent("</head><body><h1>Monitor Elehant</h1>" SVT_NAV_HTML);
-  }
-
-  void pageFoot() {
-    server_.sendContent("<script>" SVT_SYNC_JS "</script></body></html>");
-    server_.sendContent("");
-  }
-
   static void tzLabel(int m, char* out, size_t n) {
     int a = m < 0 ? -m : m;
     snprintf(out, n, "%c%d:%02d", m < 0 ? '-' : '+', a / 60, a % 60);
@@ -432,56 +566,43 @@ class Svt15Web {
 
   // ---------- Время ----------
   void handleTimePage(const char* msg) {
-    pageHead();
-    char b[360];
-    server_.sendContent("<div class=\"box\">");
-    if (msg && msg[0]) {
-      snprintf(b, sizeof(b), "<p><b>%s</b></p>", msg);
-      server_.sendContent(b);
-    }
-    server_.sendContent("<h2>Время</h2><p class=\"mut\">");
+    pageHead(TAB_SETTINGS, "Время", msg, true);
+    char b[40];
+    put("<div class=\"card\">");
     if (clk_->valid()) {
-      char dt[24], tz[12];
-      TimeManager::fmtDateTime(clk_->local(), dt, sizeof(dt));
+      char tz[12];
+      TimeManager::fmtDateTime(clk_->local(), b, sizeof(b));
       tzLabel(clk_->tzMinutes(), tz, sizeof(tz));
-      snprintf(b, sizeof(b), "Установлено: %s (UTC%s)", dt, tz);
+      putKv("На приборе", b);
+      putKv("Часовой пояс", String("UTC") + tz);
     } else {
-      snprintf(b, sizeof(b), "Время не установлено: откройте страницу с телефона или компьютера, "
-                             "задайте вручную или включите NTP. Пока времени нет, история не пишется.");
+      put("<p><b>Время не установлено.</b> Пока его нет, история не пишется.</p>");
     }
-    server_.sendContent(b);
-    server_.sendContent("</p><form method=\"POST\" action=\"/time/save\">"
-                        "<label>Часовой пояс</label><select name=\"tz\">");
+    put("<button type=\"button\" id=\"bs\">Взять время с телефона</button>"
+        "<form method=\"POST\" action=\"/time/ntp\"><button type=\"submit\" class=\"sec\">Взять время из интернета</button></form></div>"
+        "<form class=\"card\" method=\"POST\" action=\"/time/save\">"
+        "<label for=\"tz\">Часовой пояс</label><select id=\"tz\" name=\"tz\">");
     for (int m = -720; m <= 840; m += 30) {
       char tz[12];
       tzLabel(m, tz, sizeof(tz));
-      snprintf(b, sizeof(b), "<option value=\"%d\"%s>UTC%s</option>", m,
-               m == clk_->tzMinutes() ? " selected" : "", tz);
-      server_.sendContent(b);
+      putf("<option value=\"%d\"%s>UTC%s</option>", m, sel(m == clk_->tzMinutes()), tz);
     }
-    server_.sendContent("</select><label><input type=\"checkbox\" name=\"ntp\" value=\"1\" "
-                        "style=\"width:auto;margin:0 6px 0 0\"");
-    if (clk_->ntpEnabled()) server_.sendContent(" checked");
-    server_.sendContent(">Синхронизировать по NTP (нужен домашний Wi-Fi)</label>"
-                        "<label>NTP-сервер</label><input name=\"ntpsrv\" maxlength=\"60\" value=\"");
-    putText(esc(clk_->ntpServer()));
-    server_.sendContent("\"><label>Задать вручную (местное время, пусто: не менять)</label>"
-                        "<input type=\"datetime-local\" name=\"manual\" value=\"");
-    if (clk_->valid()) {
-      TimeManager::fmtInput(clk_->local(), b, sizeof(b));
-      server_.sendContent(b);
-    }
-    server_.sendContent("\"><button type=\"submit\">Сохранить</button></form>"
-                        "<p><button type=\"button\" id=\"bs\">Синхронизировать с браузером</button></p>"
-                        "<form method=\"POST\" action=\"/time/ntp\"><button type=\"submit\">Запросить время по NTP сейчас</button></form>"
-                        "<p class=\"mut\">Часовой пояс задаётся смещением, перехода на летнее время нет. "
-                        "Часов реального времени на плате нет: после перезагрузки время восстанавливается "
-                        "при заходе на страницу или по NTP.</p></div>"
-                        "<script>document.getElementById('bs').onclick=async()=>{"
-                        "const n=Math.floor(Date.now()/1000);"
-                        "await fetch('/api/time',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
-                        "body:'epoch='+n+'&tz='+(-new Date().getTimezoneOffset())+'&force=1'});location.reload();};</script>");
-    pageFoot();
+    put("</select>");
+    putCheck("ntp", "Брать время из интернета (NTP)", clk_->ntpEnabled());
+    put("<label for=\"srv\">Сервер времени</label><input id=\"srv\" name=\"ntpsrv\" maxlength=\"60\" autocapitalize=\"none\" spellcheck=\"false\" value=\"");
+    put(esc(clk_->ntpServer()));
+    // Поле пустое: иначе сохранение пояса вернуло бы часы к минуте открытия страницы
+    put("\"><label for=\"man\">Задать вручную, местное время</label>"
+        "<input id=\"man\" type=\"datetime-local\" name=\"manual\">"
+        "<p class=\"mut\">Оставьте пустым, чтобы не менять часы.</p>"
+        "<button type=\"submit\">Сохранить</button></form>"
+        "<p class=\"mut\">Перехода на летнее время нет. Своих часов на плате нет: после перезагрузки время берётся "
+        "из интернета или с телефона, когда открыта эта страница.</p>"
+        "<script>document.getElementById('bs').onclick=async()=>{"
+        "const n=Math.floor(Date.now()/1000);"
+        "await fetch('/api/time',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
+        "body:'epoch='+n+'&tz='+(-new Date().getTimezoneOffset())+'&force=1'});location.href='/time';};</script>");
+    pageFoot("/time");
   }
 
   void handleTimeSave() {
@@ -550,101 +671,114 @@ class Svt15Web {
     return false;
   }
 
-  // Пустая строка в sendContent завершает HTTP-ответ, поэтому пустые значения не отправляем
-  void putText(const String& t) {
-    if (t.length()) server_.sendContent(t);
-  }
-
-  static const char* chk(bool b) { return b ? " checked" : ""; }
   static const char* sel(bool b) { return b ? " selected" : ""; }
 
   void handleMetersPage() {
-    pageHead();
-    char b[260];
-    server_.sendContent("<div class=\"box\" style=\"max-width:none\"><h2>Настройки счётчиков</h2>"
-                        "<div class=\"wrap\"><table><thead><tr><th>Счётчик</th><th>Тарифы</th><th>Telegram</th><th></th></tr></thead><tbody>");
+    pageHead(TAB_SETTINGS, "Настройки");
+    put("<h2>Счётчики</h2><div class=\"card list\">");
     uint8_t n = meters_->count();
     int rows = 0;
     for (uint8_t i = 0; i < n; i++) {
       MeterData m;
       if (!meters_->get(i, m)) continue;
-      MeterCfg& c = store_->at(m.type, m.id);
-      snprintf(b, sizeof(b), "<tr><td>%c%lu</td><td>%s / %s</td><td>%s</td><td><a href=\"/meter?t=%u&sn=%lu\">Настроить</a></td></tr>",
-               svt15TypeChar(m.type), (unsigned long)m.id, store_->name(m.type, m.id, 1, true),
-               store_->name(m.type, m.id, 2, true), c.tgOn ? "вкл" : "выкл", (unsigned)m.type, (unsigned long)m.id);
-      server_.sendContent(b);
+      putf("<a href=\"/meter?t=%u&amp;sn=%lu\"><span>%s № %lu<span class=\"mut\">", (unsigned)m.type, (unsigned long)m.id,
+           typeRu(m.type), (unsigned long)m.id);
+      put(esc(String(tariffRu(m, 1))));
+      if (m.twoTariff) { put(" и "); put(esc(String(tariffRu(m, 2)))); }
+      put(store_->at(m.type, m.id).tgOn ? " · Telegram включён</span></span></a>" : " · Telegram выключен</span></span></a>");
       rows++;
     }
-    if (rows == 0) server_.sendContent("<tr><td colspan=\"4\">Счётчиков пока нет</td></tr>");
-    server_.sendContent("</tbody></table></div>"
-                        "<p><a href=\"/reset\">Сброс настроек платы</a></p></div>");
+    if (rows == 0) put("<p>Счётчиков пока нет</p>");
+    put("</div><h2>Прибор</h2><div class=\"card list\"><a href=\"/wifi\"><span>Wi-Fi<span class=\"mut\">");
+    if (!wifi_->staEnabled() || wifi_->staSsid().length() == 0) put("Домашняя сеть не подключена");
+    else {
+      put(wifi_->staConnected() ? "Подключено к " : "Нет связи с ");
+      put(esc(wifi_->staSsid()));
+    }
+    put("</span></span></a><a href=\"/telegram\"><span>Telegram<span class=\"mut\">");
+    put(tg_->cfg.enabled ? "Отправка включена" : "Отправка выключена");
+    put("</span></span></a><a href=\"/time\"><span>Время<span class=\"mut\">");
+    if (clk_->valid()) {
+      char dt[24];
+      TimeManager::fmtDateTime(clk_->local(), dt, sizeof(dt));
+      dt[16] = 0;
+      put(dt);
+    } else put("Не установлено");
+    put("</span></span></a><a href=\"/memory\"><span>Память<span class=\"mut\">");
+    if (hist_->ok()) putf("История хранится %u дн.", (unsigned)hist_->days());
+    else put("Недоступна");
+    put("</span></span></a><a href=\"/reset\"><span>Сброс настроек</span></a></div>");
     pageFoot();
   }
 
   void handleMeterPage(const char* msg) {
     uint8_t type = (uint8_t)server_.arg("t").toInt();
     uint32_t sn = (uint32_t)server_.arg("sn").toInt();
-    pageHead();
-    char b[1200];
-    server_.sendContent("<div class=\"box\">");
-    if (msg && msg[0]) { snprintf(b, sizeof(b), "<p><b>%s</b></p>", msg); server_.sendContent(b); }
-    if (!(type == 1 || type == 2 || type == 4) || sn == 0 || !findMeter(type, sn, nullptr)) {
-      server_.sendContent("<p>Счётчик не найден. Откройте его со страницы «Настройки».</p></div>");
-      pageFoot();
+    uint8_t idx = 0;
+    MeterData m;
+    if (!(type == 1 || type == 2 || type == 4) || sn == 0 || !findMeter(type, sn, &idx) || !meters_->get(idx, m)) {
+      pageHead(TAB_SETTINGS, "Счётчик", msg, true);
+      put("<div class=\"card\">Счётчик не найден. Откройте его со страницы «Настройки».</div>");
+      pageFoot("/meters");
       return;
     }
     MeterCfg& c = store_->at(type, sn);
-    snprintf(b, sizeof(b), "<h2>%c%lu</h2><form method=\"POST\" action=\"/meter/save\">"
-             "<input type=\"hidden\" name=\"t\" value=\"%u\"><input type=\"hidden\" name=\"sn\" value=\"%lu\">",
-             svt15TypeChar(type), (unsigned long)sn, (unsigned)type, (unsigned long)sn);
-    server_.sendContent(b);
-    server_.sendContent("<h2>Названия тарифов</h2><label>Тариф 1 (пусто: по умолчанию)</label><input name=\"n1\" maxlength=\"23\" value=\"");
-    putText(esc(String(c.name1)));
-    server_.sendContent("\"><label>Тариф 2</label><input name=\"n2\" maxlength=\"23\" value=\"");
-    putText(esc(String(c.name2)));
-    server_.sendContent("\">");
-    server_.sendContent("<h2>Telegram</h2>");
-    snprintf(b, sizeof(b), "<label><input type=\"checkbox\" name=\"en\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>Отправлять данные этого счётчика в Telegram</label>", chk(c.tgOn));
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Когда отправлять показания</label><select name=\"mode\" style=\"width:auto\">"
-             "<option value=\"0\"%s>не отправлять</option><option value=\"1\"%s>каждый день</option>"
-             "<option value=\"2\"%s>раз в неделю</option><option value=\"3\"%s>раз в месяц</option></select>",
-             sel(c.tgMode == 0), sel(c.tgMode == 1), sel(c.tgMode == 2), sel(c.tgMode == 3));
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>День: для недели 0 (вс) - 6 (сб), для месяца 1-28, для ежедневной не важен</label>"
-             "<input name=\"day\" type=\"number\" min=\"0\" max=\"28\" value=\"%u\">"
-             "<label>Час отправки (0-23)</label><input name=\"hour\" type=\"number\" min=\"0\" max=\"23\" value=\"%u\">",
-             (unsigned)c.tgDay, (unsigned)c.tgHour);
-    server_.sendContent(b);
-    server_.sendContent("<label>Какие данные отправлять</label>");
-    snprintf(b, sizeof(b),
-             "<label><input type=\"checkbox\" name=\"f1\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>тариф 1</label>"
-             "<label><input type=\"checkbox\" name=\"f2\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>тариф 2</label>"
-             "<label><input type=\"checkbox\" name=\"ftemp\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>температура</label>"
-             "<label><input type=\"checkbox\" name=\"fbat\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>батарея</label>"
-             "<label><input type=\"checkbox\" name=\"frssi\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>уровень сигнала</label>"
-             "<label><input type=\"checkbox\" name=\"ffw\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>версия прошивки счётчика</label>",
-             chk(c.tgFields & 1), chk(c.tgFields & 2), chk(c.tgFields & 4), chk(c.tgFields & 8), chk(c.tgFields & 16), chk(c.tgFields & 32));
-    server_.sendContent(b);
-    server_.sendContent("<label>Какие тревоги отправлять</label>");
-    for (uint8_t t = 0; t < AL_COUNT; t++) {
-      snprintf(b, sizeof(b), "<label><input type=\"checkbox\" name=\"a%u\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>%s</label>",
-               (unsigned)t, chk(c.tgAlarms & (1u << t)), SVT_ALARM_NAME[t]);
-      server_.sendContent(b);
+    char b[64];
+    snprintf(b, sizeof(b), "%s № %lu", typeRu(type), (unsigned long)sn);
+    pageHead(TAB_SETTINGS, b, msg, true);
+    put("<form method=\"POST\" action=\"/meter/save\">");
+    putMeterIds(type, sn);
+    put("<div class=\"card\"><h2>Названия</h2>");
+    for (uint8_t w = 1; w <= 2; w++) {
+      const char* own = w == 1 ? c.name1 : c.name2;
+      if (w == 2 && !m.twoTariff) {   // у однотарифного второго названия нет, но сохранённое не теряем
+        put("<input type=\"hidden\" name=\"n2\" value=\""); put(esc(String(own))); put("\">");
+        break;
+      }
+      const char* def = !m.twoTariff ? "Показания" : (type == 2 ? (w == 1 ? "Горячая" : "Холодная") : (w == 1 ? "Тариф 1" : "Тариф 2"));
+      if (m.twoTariff) putf("<label for=\"n%u\">Тариф %u</label>", (unsigned)w, (unsigned)w);
+      putf("<input id=\"n%u\" name=\"n%u\" maxlength=\"23\" aria-label=\"Название\" placeholder=\"%s\" value=\"", (unsigned)w, (unsigned)w, def);
+      put(esc(String(own)));
+      put("\">");
     }
-    snprintf(b, sizeof(b), "<label>Повторять незакрытую тревогу каждые N часов (0: один раз)</label>"
-             "<input name=\"rep\" type=\"number\" min=\"0\" max=\"168\" value=\"%u\">", (unsigned)c.tgRepeatH);
-    server_.sendContent(b);
-    server_.sendContent("<button type=\"submit\">Сохранить</button></form>");
-    snprintf(b, sizeof(b), "<form method=\"POST\" action=\"/meter/now\" style=\"margin-top:10px\">"
-             "<input type=\"hidden\" name=\"t\" value=\"%u\"><input type=\"hidden\" name=\"sn\" value=\"%lu\">"
-             "<button type=\"submit\">Отправить показания этого счётчика сейчас</button></form>", (unsigned)type, (unsigned long)sn);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<h2>Home Assistant</h2><p class=\"mut\">Файл YAML только для этого счётчика, с IP платы и его серийным номером.</p>"
-             "<p><a href=\"/ha.yaml?t=%u&sn=%lu\">Скачать YAML для Home Assistant</a></p>", (unsigned)type, (unsigned long)sn);
-    server_.sendContent(b);
-    server_.sendContent("</div>");
-    pageFoot();
+    put("</div><div class=\"card\"><h2>Telegram</h2>");
+    putCheck("en", "Отправлять этот счётчик", c.tgOn);
+    put("<label for=\"mode\">Когда отправлять показания</label><select id=\"mode\" name=\"mode\">");
+    static const char* const MODE[] = {"Не отправлять", "Каждый день", "Раз в неделю", "Раз в месяц"};
+    for (uint8_t i = 0; i < 4; i++) putf("<option value=\"%u\"%s>%s</option>", (unsigned)i, sel(c.tgMode == i), MODE[i]);
+    put("</select><div id=\"wd\"><label for=\"wds\">День недели</label><select id=\"wds\" name=\"day\">");
+    static const char* const WD[] = {"Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"};
+    for (uint8_t i = 1; i <= 7; i++) putf("<option value=\"%u\"%s>%s</option>", (unsigned)(i % 7), sel(c.tgDay == i % 7), WD[i % 7]);
+    put("</select></div><div id=\"md\" style=\"margin-top:12px\">");
+    putNum("day", "Число месяца, 1-28", 1, 28, c.tgDay >= 1 && c.tgDay <= 28 ? c.tgDay : 1);
+    put("</div><div id=\"hr\" style=\"margin-top:12px\">");
+    putNum("hour", "Час отправки, 0-23", 0, 23, c.tgHour);
+    put("</div></div><div class=\"card\"><h2>Что отправлять</h2>");
+    putCheck("f1", esc(String(tariffRu(m, 1))).c_str(), c.tgFields & SVT_TGF_T1);
+    if (m.twoTariff) putCheck("f2", esc(String(tariffRu(m, 2))).c_str(), c.tgFields & SVT_TGF_T2);
+    else if (c.tgFields & SVT_TGF_T2) put("<input type=\"hidden\" name=\"f2\" value=\"1\">");
+    putCheck("ftemp", "Температура", c.tgFields & SVT_TGF_TEMP);
+    putCheck("fbat", "Батарея", c.tgFields & SVT_TGF_BAT);
+    putCheck("frssi", "Уровень сигнала", c.tgFields & SVT_TGF_RSSI);
+    putCheck("ffw", "Версия прошивки счётчика", c.tgFields & SVT_TGF_FW);
+    put("</div><div class=\"card\"><h2>Какие тревоги отправлять</h2>");
+    for (uint8_t t = 0; t < AL_COUNT; t++) {
+      snprintf(b, sizeof(b), "a%u", (unsigned)t);
+      putCheck(b, SVT_ALARM_NAME[t], c.tgAlarms & (1u << t));
+    }
+    putNum("rep", "Повторять каждые, часов (0: один раз)", 0, 168, c.tgRepeatH);
+    put("</div><button type=\"submit\">Сохранить</button></form>"
+        "<form method=\"POST\" action=\"/meter/now\">");
+    putMeterIds(type, sn);
+    put("<button type=\"submit\" class=\"sec\">Отправить показания сейчас</button></form>");
+    putf("<div class=\"card\" style=\"margin-top:20px\"><h2>Home Assistant</h2><p class=\"mut\">Файл настроек для этого счётчика с адресом прибора.</p>"
+         "<a class=\"btn sec\" href=\"/ha.yaml?t=%u&amp;sn=%lu\">Скачать YAML</a></div>", (unsigned)type, (unsigned long)sn);
+    // Показываем только нужное поле дня; скрытое поле отключено и не отправляется
+    put("<script>(()=>{const $=i=>document.getElementById(i),m=$('mode'),f=()=>{"
+        "[['wd',m.value==2],['md',m.value==3],['hr',m.value>0]].forEach(([i,on])=>{$(i).hidden=!on;"
+        "if(i!='hr')$(i).querySelector('[name]').disabled=!on;});};m.onchange=f;f();})();</script>");
+    snprintf(b, sizeof(b), "/meter?t=%u&sn=%lu", (unsigned)type, (unsigned long)sn);
+    pageFoot(b);
   }
 
   void handleMeterSave() {
@@ -709,50 +843,56 @@ class Svt15Web {
   static void qrOut(void* ctx, const char* d, size_t n) { ((WebServer*)ctx)->sendContent(d, n); }
 
   void handleTelegramPage(const char* msg) {
-    pageHead();
-    char b[900];
-    server_.sendContent("<div class=\"box\">");
-    if (msg && msg[0]) { snprintf(b, sizeof(b), "<p><b>%s</b></p>", msg); server_.sendContent(b); }
-    char tok[24];
-    if (tg_->cfg.token.length()) snprintf(tok, sizeof(tok), "...%s", tg_->tokenTail().c_str());
-    else snprintf(tok, sizeof(tok), "не задан");
-    snprintf(b, sizeof(b), "<h2>Telegram</h2><p class=\"mut\">Токен: %s, бот: %s, очередь: %u, статус: %s, код: %d</p>",
-             tok, tg_->cfg.botName.length() ? tg_->cfg.botName.c_str() : "не определён",
-             (unsigned)tg_->queued(), tg_->status(), tg_->lastCode());
-    server_.sendContent(b);
-    server_.sendContent("<form method=\"POST\" action=\"/telegram/save\">"
-                        "<label>Токен бота (от @BotFather; пусто: не менять)</label>"
-                        "<input name=\"token\" type=\"password\" maxlength=\"90\" autocomplete=\"off\">"
-                        "<label>ID чата или @имя канала (для группы ID с минусом)</label>"
-                        "<input name=\"chat\" maxlength=\"40\" value=\"");
-    putText(esc(tg_->cfg.chat));
-    snprintf(b, sizeof(b), "\"><label><input type=\"checkbox\" name=\"en\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>Отправлять в Telegram</label>"
-             "<label><input type=\"checkbox\" name=\"alarms\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>Отправлять тревоги</label>"
-             "<button type=\"submit\">Сохранить</button></form>", chk(tg_->cfg.enabled), chk(tg_->cfg.alarms));
-    server_.sendContent(b);
-    server_.sendContent("<form method=\"POST\" action=\"/telegram/detect\" style=\"margin-top:8px\"><button type=\"submit\">Определить ID чата из сообщения боту</button></form>"
-                        "<form method=\"POST\" action=\"/telegram/check\" style=\"margin-top:8px\"><button type=\"submit\">Проверить токен и определить бота</button></form>"
-                        "<form method=\"POST\" action=\"/telegram/test\" style=\"margin-top:8px\"><button type=\"submit\">Тестовое сообщение</button></form>"
-                        "<form method=\"POST\" action=\"/telegram/now\" style=\"margin-top:8px\"><button type=\"submit\">Отправить показания всех счётчиков сейчас</button></form>");
-    server_.sendContent("<h2>QR-код бота</h2>");
+    pageHead(TAB_SETTINGS, "Telegram", msg, true);
+    put("<div class=\"card\">");
+    putKv("Отправка", tg_->cfg.enabled ? "включена" : "выключена");
+    putKv("Токен", tg_->cfg.token.length() ? String("...") + tg_->tokenTail() : String("не задан"));
+    putKv("Бот", tg_->cfg.botName.length() ? String("@") + tg_->cfg.botName : String("не определён"));
+    putKv("В очереди", String((int)tg_->queued()));
+    String st = tgStatusRu(tg_->status());
+    if (tg_->lastCode()) { st += ", код "; st += String(tg_->lastCode()); }
+    putKv("Последняя отправка", st);
+    put("</div><form class=\"card\" method=\"POST\" action=\"/telegram/save\">"
+        "<label for=\"tk\">Токен бота от @BotFather</label>"
+        "<input id=\"tk\" name=\"token\" type=\"password\" maxlength=\"90\" autocomplete=\"off\" placeholder=\"");
+    put(tg_->cfg.token.length() ? "Пусто: не менять" : "123456:ABC...");
+    put("\"><label for=\"ch\">ID чата или @имя канала</label>"
+        "<input id=\"ch\" name=\"chat\" maxlength=\"40\" autocapitalize=\"none\" spellcheck=\"false\" autocomplete=\"off\" value=\"");
+    put(esc(tg_->cfg.chat));
+    put("\"><p class=\"mut\">ID группы начинается с минуса.</p>");
+    putCheck("en", "Отправлять в Telegram", tg_->cfg.enabled);
+    putCheck("alarms", "Отправлять тревоги", tg_->cfg.alarms);
+    put("<button type=\"submit\">Сохранить</button></form>"
+        "<div class=\"card\"><h2>Настройка и проверка</h2>"
+        "<form method=\"POST\" action=\"/telegram/check\"><button type=\"submit\" class=\"sec\">Проверить токен</button></form>"
+        "<form method=\"POST\" action=\"/telegram/detect\"><button type=\"submit\" class=\"sec\">Найти ID чата</button></form>"
+        "<p class=\"mut\">Сначала отправьте боту любое сообщение.</p>"
+        "<form method=\"POST\" action=\"/telegram/test\"><button type=\"submit\" class=\"sec\">Тестовое сообщение</button></form>"
+        "<form method=\"POST\" action=\"/telegram/now\"><button type=\"submit\" class=\"sec\">Отправить показания сейчас</button></form></div>"
+        "<div class=\"card\"><h2>Бот</h2>");
     String link;
     if (tg_->botLink(link)) {
       // QR строит браузер по ссылке (библиотека /qrcode.js). Ссылка содержит только буквы, цифры и _
-      char qb[700];
-      snprintf(qb, sizeof(qb),
-               "<div id=\"qr\" style=\"width:200px;background:#fff;padding:6px\"></div>"
-               "<p class=\"mut\"><a href=\"%s\">%s</a></p>"
-               "<script src=\"/qrcode.js\"></script>"
-               "<script>var q=qrcode(0,'M');q.addData('%s');q.make();"
-               "document.getElementById('qr').innerHTML=q.createSvgTag({cellSize:6,margin:4,scalable:true});</script>",
-               link.c_str(), link.c_str(), link.c_str());
-      server_.sendContent(qb);
+      put("<a class=\"btn sec\" href=\""); put(link); put("\">Открыть бота</a><div id=\"qr\"></div>"
+          "<script src=\"/qrcode.js\"></script><script>var q=qrcode(0,'M');q.addData('");
+      put(link);
+      put("');q.make();document.getElementById('qr').innerHTML=q.createSvgTag({cellSize:6,margin:4,scalable:true});</script>");
     } else {
-      server_.sendContent("<p class=\"mut\">Нажмите «Проверить токен и определить бота», тогда появится QR-код.</p>");
+      put("<p class=\"mut\">Нажмите «Проверить токен», тогда появятся ссылка и QR-код.</p>");
     }
-    server_.sendContent("<p class=\"mut\">Токен хранится в памяти платы и на странице не показывается полностью. "
-                        "Проверка сертификата Telegram отключена, поэтому не используйте прошивку в недоверенных сетях.</p></div>");
-    pageFoot();
+    put("</div><p class=\"mut\">Токен хранится в памяти прибора и полностью не показывается. "
+        "Проверка сертификата Telegram отключена, поэтому не пользуйтесь отправкой в чужих сетях.</p>");
+    pageFoot("/telegram");
+  }
+
+  static String tgStatusRu(const char* s) {
+    if (!strcmp(s, "idle")) return "ещё не было";
+    if (!strcmp(s, "ok")) return "доставлено";
+    if (!strcmp(s, "not configured")) return "не настроено";
+    if (!strcmp(s, "no home Wi-Fi")) return "нет домашней сети";
+    if (!strcmp(s, "low memory")) return "мало памяти";
+    if (!strncmp(s, "error", 5)) return "ошибка";
+    return s;
   }
 
   void handleTelegramSave() {
@@ -929,30 +1069,18 @@ class Svt15Web {
 
   // ---------- Сброс настроек ----------
   void handleResetPage(const char* msg) {
-    pageHead();
-    char b[300];
-    server_.sendContent("<div class=\"box\">");
-    if (msg && msg[0]) { snprintf(b, sizeof(b), "<p><b>%s</b></p>", msg); server_.sendContent(b); }
-    server_.sendContent("<h2>Сброс настроек</h2>"
-                        "<p class=\"mut\">Что сбрасывается:</p>"
-                        "<p>Вариант «Только настройки»:</p>"
-                        "<label>• точка доступа и домашний Wi-Fi (вернутся заводские SSID и пароль)</label>"
-                        "<label>• время и часовой пояс, NTP</label>"
-                        "<label>• тревоги, пороги и напоминания</label>"
-                        "<label>• Telegram: токен, ID чата, отправка</label>"
-                        "<label>• названия тарифов и настройки отправки по счётчикам</label>"
-                        "<label>• срок хранения истории</label>"
-                        "<p>Вариант «Полный сброс» дополнительно удаляет:</p>"
-                        "<label>• список счётчиков</label>"
-                        "<label>• всю историю</label>"
-                        "<p class=\"mut\">Плата перезагрузится через 2 секунды. Чтобы продолжить, введите RESET.</p>"
-                        "<form method=\"POST\" action=\"/reset/do\">"
-                        "<label><input type=\"radio\" name=\"mode\" value=\"settings\" checked style=\"width:auto;margin:0 6px 0 0\">Только настройки</label>"
-                        "<label><input type=\"radio\" name=\"mode\" value=\"full\" style=\"width:auto;margin:0 6px 0 0\">Полный сброс (с счётчиками и историей)</label>"
-                        "<label>Подтверждение: введите RESET</label>"
-                        "<input name=\"confirm\" autocomplete=\"off\">"
-                        "<button type=\"submit\">Сбросить</button></form></div>");
-    pageFoot();
+    pageHead(TAB_SETTINGS, "Сброс настроек", msg, true);
+    put("<form class=\"card\" method=\"POST\" action=\"/reset/do\">"
+        "<label class=\"ck\"><input type=\"radio\" name=\"mode\" value=\"settings\" checked>Только настройки</label>"
+        "<p class=\"mut\">Wi-Fi, время, тревоги и напоминания, Telegram, названия тарифов, срок хранения истории. "
+        "Сеть прибора вернётся к заводскому названию и паролю.</p>"
+        "<label class=\"ck\"><input type=\"radio\" name=\"mode\" value=\"full\">Полный сброс</label>"
+        "<p class=\"mut\">То же и ещё список счётчиков и вся история.</p>"
+        "<label for=\"cf\">Для подтверждения введите RESET</label>"
+        "<input id=\"cf\" name=\"confirm\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\">"
+        "<button type=\"submit\" class=\"red\">Сбросить</button>"
+        "<p class=\"mut\">Прибор перезагрузится через 2 секунды.</p></form>");
+    pageFoot("/reset");
   }
 
   void handleResetDo() {
@@ -1011,19 +1139,28 @@ class Svt15Web {
 
   // QR в виде монохромного BMP, собранного на плате без библиотек (модуль 6 точек, тихая зона 4 модуля)
   // ---------- Тревоги и напоминания ----------
-  void handleAlarmsPage(const char* msg) {
-    pageHead();
-    char b[480], rs[24];
-    server_.sendContent("<div class=\"box\" style=\"max-width:none\">");
-    if (msg && msg[0]) {
-      snprintf(b, sizeof(b), "<p><b>%s</b></p>", msg);
-      server_.sendContent(b);
+  // Причина приходит в виде для LCD без кириллицы ("111h>72h"), на странице пишем по-русски
+  void putReason(const char* r) {
+    String o;
+    for (; *r; r++) {
+      if (r[0] == '<' && r[1] == '=') { o += " ≤ "; r++; }
+      else if (r[0] == '>' && r[1] == '=') { o += " ≥ "; r++; }
+      else if (*r == '<' || *r == '>') { o += *r == '<' ? " &lt; " : " &gt; "; }
+      else if (*r == 'h') o += " ч";
+      else if (*r == 'L') o += " л";
+      else if (*r == 'C') o += " °C";
+      else if (*r == 'd') o += " d";        // dBm
+      else o += *r;
     }
-    server_.sendContent("<h2>Активные тревоги</h2><div class=\"wrap\"><table><thead><tr><th>Счётчик</th>"
-                        "<th>Тревога</th><th>Причина</th><th>Состояние</th><th></th></tr></thead><tbody>");
+    put(o);
+  }
+
+  void handleAlarmsPage(const char* msg) {
+    pageHead(TAB_ALARMS, "Тревоги", msg);
+    char rs[24], nm[8];
     uint8_t mc = meters_->count();
     uint32_t now = millis();
-    int rows = 0;
+    int rows = 0, fresh = 0;
     for (uint8_t i = 0; i < mc; i++) {
       MeterData m;
       if (!meters_->get(i, m)) continue;
@@ -1031,82 +1168,78 @@ class Svt15Web {
         const AlarmState& s = al_->state(i, t);
         if (!s.active) continue;
         al_->reasonText(i, t, rs, sizeof(rs));
-        const char* st = s.acked ? "подтверждена" : (al_->suppressed(t, now) ? "подавлена" : "новая");
-        snprintf(b, sizeof(b), "<tr><td>%c%lu</td><td>%s</td><td>%s</td><td>%s</td><td>",
-                 svt15TypeChar(m.type), (unsigned long)m.id, SVT_ALARM_NAME[t], rs, st);
-        server_.sendContent(b);
+        bool sup = al_->suppressed(t, now);
+        putf("<div class=\"card\"><div class=\"top\"><b>%s</b><span class=\"pill%s\">%s</span></div>%s № %lu<br>",
+             SVT_ALARM_NAME[t], s.acked || sup ? "" : " l2", s.acked ? "принята" : (sup ? "подавлена" : "новая"),
+             typeRu(m.type), (unsigned long)m.id);
+        putReason(rs);
         if (!s.acked) {
-          snprintf(b, sizeof(b), "<form method=\"POST\" action=\"/alarms/ack\"><input type=\"hidden\" name=\"m\" value=\"%u\">"
-                                 "<input type=\"hidden\" name=\"t\" value=\"%u\"><button type=\"submit\">Подтвердить</button></form>", i, t);
-          server_.sendContent(b);
+          putf("<form method=\"POST\" action=\"/alarms/ack\"><input type=\"hidden\" name=\"m\" value=\"%u\">"
+               "<input type=\"hidden\" name=\"t\" value=\"%u\"><button type=\"submit\">Принять</button></form>", (unsigned)i, (unsigned)t);
+          fresh++;
         }
-        server_.sendContent("</td></tr>");
+        put("</div>");
         rows++;
       }
     }
-    if (rows == 0) server_.sendContent("<tr><td colspan=\"5\">Активных тревог нет</td></tr>");
-    server_.sendContent("</tbody></table></div>");
-    if (rows > 0) {
-      server_.sendContent("<form method=\"POST\" action=\"/alarms/ackall\"><button type=\"submit\">Подтвердить все</button></form>");
-    }
-    server_.sendContent("<p class=\"mut\">На экране тревога показывается мигающей рамкой в правом верхнем углу. "
-                        "Подтверждение кнопкой: одна кнопка подтверждает показанную, UP+DOWN вместе все. "
-                        "После подтверждения рамка не мигает, в этом списке тревога остаётся активной, "
-                        "пока условие не исчезнет; если оно повторится, будет новая тревога.</p>");
+    if (rows == 0) put("<div class=\"card l0\"><b>Активных тревог нет</b></div>");
+    if (fresh > 1) put("<form method=\"POST\" action=\"/alarms/ackall\" style=\"margin-bottom:12px\"><button type=\"submit\" class=\"sec\">Принять все</button></form>");
+    if (rows > 0) put("<p class=\"mut\">Принятая тревога остаётся в списке, пока не исчезнет причина. "
+                      "На приборе любая кнопка принимает показанную тревогу, обе вместе принимают все.</p>");
 
     // ---- подавление ----
-    server_.sendContent("<h2>Подавление</h2><p class=\"mut\">Подавленная тревога не показывается на экране, "
-                        "но обнаружение продолжается и в списке она остаётся активной. После перезагрузки подавление снимается.</p>");
     for (uint8_t t = 0; t < AL_COUNT; t++) {
       uint32_t left = al_->suppressLeftMin(t);
-      snprintf(b, sizeof(b), "<form method=\"POST\" action=\"/alarms/suppress\" style=\"margin-bottom:12px\">"
-                             "<input type=\"hidden\" name=\"t\" value=\"%u\"><b>%s</b>", t, SVT_ALARM_NAME[t]);
-      server_.sendContent(b);
-      if (left > 0) {
-        snprintf(b, sizeof(b), " <span class=\"mut\">(подавлена, осталось %lu мин)</span>", (unsigned long)left);
-        server_.sendContent(b);
-      }
-      server_.sendContent("<br><select name=\"hp\" style=\"width:auto\"><option value=\"1\">1 ч</option><option value=\"3\">3 ч</option>"
-                          "<option value=\"6\">6 ч</option><option value=\"12\">12 ч</option><option value=\"24\">24 ч</option>"
-                          "<option value=\"0\">своё число часов</option></select> "
-                          "<input name=\"hc\" type=\"number\" min=\"1\" max=\"999\" placeholder=\"часов\" style=\"width:90px;display:inline-block\"> "
-                          "<button type=\"submit\">Подавить</button> <button type=\"submit\" name=\"clear\" value=\"1\">Снять</button></form>");
+      if (!al_->suppressed(t, now)) continue;
+      putf("<form class=\"card\" method=\"POST\" action=\"/alarms/suppress\"><b>%s</b><div class=\"mut\">Подавлена, осталось %lu ч %lu мин</div>"
+           "<input type=\"hidden\" name=\"t\" value=\"%u\"><button type=\"submit\" name=\"clear\" value=\"1\" class=\"sec\">Снять подавление</button></form>",
+           SVT_ALARM_NAME[t], (unsigned long)(left / 60), (unsigned long)(left % 60), (unsigned)t);
     }
+    put("<details><summary>Подавить тревогу</summary><form method=\"POST\" action=\"/alarms/suppress\">"
+        "<label for=\"st\">Какую</label><select id=\"st\" name=\"t\">");
+    for (uint8_t t = 0; t < AL_COUNT; t++) putf("<option value=\"%u\">%s</option>", (unsigned)t, SVT_ALARM_NAME[t]);
+    put("</select><label for=\"hp\">На сколько</label><select id=\"hp\" name=\"hp\">"
+        "<option value=\"1\">1 час</option><option value=\"3\">3 часа</option><option value=\"6\">6 часов</option>"
+        "<option value=\"12\">12 часов</option><option value=\"24\">24 часа</option><option value=\"0\">Своё число часов</option></select>"
+        "<div id=\"hc\" hidden><label for=\"hci\">Часов, 1-999</label><input id=\"hci\" name=\"hc\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"999\"></div>"
+        "<button type=\"submit\">Подавить</button></form>"
+        "<p class=\"mut\">Подавленная тревога не показывается на экране прибора и не уходит в Telegram, но остаётся в списке. "
+        "Перезагрузка снимает подавление.</p></details>"
+        "<script>document.getElementById('hp').onchange=e=>{document.getElementById('hc').hidden=e.target.value!='0';};</script>");
 
     // ---- пороги ----
     const AlarmSettings& c = al_->cfg;
-    server_.sendContent("<h2>Пороги и напоминания</h2><form method=\"POST\" action=\"/alarms/remind\" style=\"margin-bottom:12px\"><button type=\"submit\">Подавить напоминание на этот месяц</button></form><form method=\"POST\" action=\"/alarms/cfg\">");
+    put("<form method=\"POST\" action=\"/alarms/cfg\"><details><summary>Пороги тревог</summary>");
     for (uint8_t t = 0; t < AL_COUNT; t++) {
-      snprintf(b, sizeof(b), "<label><input type=\"checkbox\" name=\"en%u\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>%s</label>",
-               t, (c.mask & (1u << t)) ? " checked" : "", SVT_ALARM_NAME[t]);
-      server_.sendContent(b);
+      snprintf(nm, sizeof(nm), "en%u", (unsigned)t);
+      put("<div class=\"th\">");
+      putCheck(nm, SVT_ALARM_NAME[t], c.mask & (1u << t));
+      switch (t) {
+        case AL_LOW_BAT:     putNum("lowbat", "Порог, %", 0, 100, c.lowBat); break;
+        case AL_HIGH_TEMP:   putNum("temp", "Порог, °C", -20, 150, c.highTemp); break;
+        case AL_NO_DATA:     putNum("nodata", "Через сколько часов", 1, 999, c.noDataH); break;
+        case AL_NO_FLOW:     putNum("noflow", "Через сколько часов", 1, 999, c.noFlowH); break;
+        case AL_DAILY_LIMIT: putNum("lim1", "Тариф 1, литров (0: нет)", 0, 100000, (long)c.limit1);
+                             putNum("lim2", "Тариф 2, литров (0: нет)", 0, 100000, (long)c.limit2); break;
+        case AL_WEAK_BLE:    putNum("weak", "Порог, dBm", -120, 0, c.weakDbm); break;
+      }
+      put("</div>");
     }
-    snprintf(b, sizeof(b), "<label>Низкий заряд: порог, %% (0-100)</label><input name=\"lowbat\" type=\"number\" min=\"0\" max=\"100\" value=\"%u\">", c.lowBat);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Высокая температура: порог, °C (-20...150)</label><input name=\"temp\" type=\"number\" min=\"-20\" max=\"150\" value=\"%d\">", c.highTemp);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Нет данных: часов (1-999)</label><input name=\"nodata\" type=\"number\" min=\"1\" max=\"999\" value=\"%u\">", c.noDataH);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Нет расхода: часов (1-999; отсчёт от запуска платы)</label><input name=\"noflow\" type=\"number\" min=\"1\" max=\"999\" value=\"%u\">", c.noFlowH);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Суточный лимит, тариф 1, литров (0: выключен)</label><input name=\"lim1\" type=\"number\" min=\"0\" max=\"100000\" value=\"%lu\">", (unsigned long)c.limit1);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Суточный лимит, тариф 2, литров (0: выключен)</label><input name=\"lim2\" type=\"number\" min=\"0\" max=\"100000\" value=\"%lu\">", (unsigned long)c.limit2);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>Слабый сигнал: порог, dBm (-120...0)</label><input name=\"weak\" type=\"number\" min=\"-120\" max=\"0\" value=\"%d\">", c.weakDbm);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label><input type=\"checkbox\" name=\"remen\" value=\"1\" style=\"width:auto;margin:0 6px 0 0\"%s>Ежемесячное напоминание передать показания</label>", c.remEnabled ? " checked" : "");
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>День месяца (1-28)</label><input name=\"remday\" type=\"number\" min=\"1\" max=\"28\" value=\"%u\">", c.remDay);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>С часа (0-23)</label><input name=\"remfrom\" type=\"number\" min=\"0\" max=\"23\" value=\"%u\">", c.remFrom);
-    server_.sendContent(b);
-    snprintf(b, sizeof(b), "<label>До часа (1-24)</label><input name=\"remto\" type=\"number\" min=\"1\" max=\"24\" value=\"%u\">", c.remTo);
-    server_.sendContent(b);
-    server_.sendContent("<button type=\"submit\">Сохранить</button></form>"
-                        "<p class=\"mut\">Суточный лимит и напоминание работают при установленном времени. "
-                        "Лимит считается от первых показаний за сутки (после перезагрузки отсчёт начинается заново).</p></div>");
-    pageFoot();
+    put("<button type=\"submit\">Сохранить</button>"
+        "<p class=\"mut\">Суточный лимит считается от первых показаний за сутки и работает при установленном времени. "
+        "Расход отсчитывается от запуска прибора.</p></details>"
+        "<details><summary>Напоминание о показаниях</summary>");
+    putCheck("remen", "Напоминать каждый месяц", c.remEnabled);
+    putNum("remday", "Число месяца, 1-28", 1, 28, c.remDay);
+    putNum("remfrom", "С часа, 0-23", 0, 23, c.remFrom);
+    putNum("remto", "До часа, 1-24", 1, 24, c.remTo);
+    // кнопка относится к отдельной форме: пороги она не сохраняет
+    put("<button type=\"submit\">Сохранить</button>"
+        "<button type=\"submit\" form=\"rem\" class=\"sec\">Не напоминать в этом месяце</button></details></form>"
+        "<form id=\"rem\" method=\"POST\" action=\"/alarms/remind\"></form>"
+        // поле с ошибкой в свёрнутом блоке браузер показать не может: раскрываем блок
+        "<script>document.addEventListener('invalid',e=>{const d=e.target.closest('details');if(d)d.open=true;},true);</script>");
+    pageFoot("/alarms");
   }
 
   void handleRemindDismiss() {
@@ -1179,62 +1312,70 @@ class Svt15Web {
   // ---------- История ----------
   // Настройка периодических записей истории
   void historyCfgForm() {
-    char b[520];
-    snprintf(b, sizeof(b),
-             "<div class=\"box\"><h2>Запись истории</h2><form method=\"POST\" action=\"/history/cfg\">"
-             "<label><input type=\"checkbox\" name=\"per\" value=\"1\"%s>Сохранять показания через каждые N часов</label>"
-             "<label>Интервал, часов (1–12)</label><input name=\"ivl\" type=\"number\" min=\"1\" max=\"12\" value=\"%u\">"
-             "<button type=\"submit\">Сохранить настройку</button></form>"
-             "<p class=\"mut\">Кроме этого, каждый день в 23:55 всегда сохраняется запись дня. Время записей местное.</p></div>",
-             hist_->periodicOn() ? " checked" : "", (unsigned)hist_->interval());
-    server_.sendContent(b);
+    put("<details><summary>Запись истории</summary><form method=\"POST\" action=\"/history/cfg\">");
+    putCheck("per", "Записывать в течение дня", hist_->periodicOn());
+    putNum("ivl", "Каждые, часов (1-12)", 1, 12, hist_->interval());
+    put("<button type=\"submit\">Сохранить</button></form>"
+        "<p class=\"mut\">Запись за день делается всегда, в 23:55 по местному времени.</p></details>");
   }
 
   void handleHistoryCfg() {
     bool on = server_.arg("per").length() > 0;
     int hours = server_.arg("ivl").toInt();
-    if (hours >= 1 && hours <= 12) hist_->setPeriodic(on, (uint8_t)hours);
-    handleHistoryPage();
+    if (hours < 1 || hours > 12) { handleHistoryPage("Ошибка: интервал от 1 до 12 часов."); return; }
+    hist_->setPeriodic(on, (uint8_t)hours);
+    handleHistoryPage("Сохранено.");
   }
 
-  void handleHistoryPage() {
-    pageHead();
-    historyCfgForm();
-    server_.sendContent(R"hist(
-<h2>История</h2>
-<div class="mut" id="hinfo">Загрузка...</div>
-<p><button data-d="1">24 часа</button> <button data-d="7">7 дней</button>
-<button data-d="30">30 дней</button> <button data-d="60">60 дней</button></p>
-<p>С <input type="date" id="from" style="width:auto"> по <input type="date" id="to" style="width:auto">
-SN <input id="sn" placeholder="все" style="width:90px"> <button id="show">Показать</button>
-<a id="dl" href="#">Скачать CSV</a></p>
-<div class="wrap"><table id="ht"><thead><tr><th>Дата</th><th>SN</th><th>Тип</th><th>Тариф 1</th><th>Тариф 2</th>
-<th>Темп.</th><th>Батарея</th><th>RSSI</th><th>Возраст, ч</th><th>Время</th></tr></thead><tbody></tbody></table></div>
+  void handleHistoryPage(const char* msg = nullptr) {
+    pageHead(TAB_HISTORY, "История", msg, false, true);
+    put("<div class=\"card\"><div class=\"chips\"><button data-d=\"1\">24 ч</button><button data-d=\"7\">7 дн.</button>"
+        "<button data-d=\"30\">30 дн.</button><button data-d=\"60\">60 дн.</button></div>"
+        "<div class=\"two\"><div><label for=\"from\">С</label><input type=\"date\" id=\"from\"></div>"
+        "<div><label for=\"to\">По</label><input type=\"date\" id=\"to\"></div></div>"
+        "<label for=\"sn\">Счётчик</label><select id=\"sn\"><option value=\"\">Все</option>");
+    for (uint8_t i = 0; i < meters_->count(); i++) {
+      MeterData m;
+      if (meters_->get(i, m)) putf("<option value=\"%lu\">%s № %lu</option>", (unsigned long)m.id, typeRu(m.type), (unsigned long)m.id);
+    }
+    put(R"hist(</select>
+<a class="btn sec" id="dl" href="/history.csv?dl=1">Скачать CSV</a></div>
+<div class="card"><div class="mut" id="hinfo" role="status">Загрузка...</div>
+<table id="ht"><thead><tr><th>Дата и время</th><th>Счётчик</th><th>Тариф 1</th><th>Тариф 2</th>
+<th>Темп.</th><th>Батарея</th><th>Сигнал</th><th>Возраст</th></tr></thead><tbody></tbody></table>
+<button class="sec" id="more" hidden>Показать ещё</button></div>
 <script>
-const TN={1:'Газ',2:'Вода',4:'Тепло'};
+const $=i=>document.getElementById(i),TN={1:'Газ',2:'Вода',4:'Тепло'};
+const L=['','','Тариф 1','Тариф 2','Темп.','Батарея','Сигнал','Возраст'];
+let rows=[],pos=0,req=0;
 function loc(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function setRange(days){const t=new Date();const f=new Date(t.getTime()-days*86400000);
- document.getElementById('from').value=loc(f);document.getElementById('to').value=loc(t);}
-async function show(){
- const f=document.getElementById('from').value,t=document.getElementById('to').value,sn=document.getElementById('sn').value.trim();
- const q='from='+f+'&to='+t+(sn?'&sn='+encodeURIComponent(sn):'');
- document.getElementById('dl').href='/history.csv?'+q+'&dl=1';
- const info=document.getElementById('hinfo');info.textContent='Загрузка...';
- try{const r=await fetch('/history.csv?'+q);
-  if(!r.ok){info.textContent='Файловая система недоступна';return;}
-  const rows=(await r.text()).trim().split('\n').slice(1).filter(x=>x).reverse();
-  const tb=document.querySelector('#ht tbody');tb.innerHTML='';
-  rows.slice(0,500).forEach(l=>{const c=l.split(',');const tr=tb.insertRow();
-   [c[0],c[1],TN[c[2]]||c[2],c[3]||'—',c[4]||'—',c[5]?c[5]+' °C':'—',c[6]+' %',c[7],c[8]==='999'?'нет данных':(c[8]||'—'),c[9]||'—'].forEach(x=>tr.insertCell().textContent=x);});
-  info.textContent='Записей: '+rows.length+(rows.length>500?' (показаны последние 500, весь список в CSV)':'');
- }catch(e){info.textContent='Нет связи с устройством';}
+function setRange(days){const t=new Date(),f=new Date(t.getTime()-days*86400000);$('from').value=loc(f);$('to').value=loc(t);mark(days);}
+function mark(d){document.querySelectorAll('[data-d]').forEach(b=>{const on=b.dataset.d==d;b.className=on?'':'sec';b.setAttribute('aria-pressed',on);});}
+function more(){
+ const tb=document.querySelector('#ht tbody');
+ rows.slice(pos,pos+100).forEach(l=>{const c=l.split(','),tr=tb.insertRow();
+  [c[0].split('-').reverse().join('.')+' '+(c[9]||''),(TN[c[2]]||c[2])+' № '+c[1],c[3]||'—',c[4]||'—',c[5]?c[5]+' °C':'—',c[6]+' %',c[7]+' dBm',c[8]==='999'?'нет данных':(c[8]?c[8]+' ч':'—')]
+  .forEach((x,i)=>{const d=tr.insertCell();d.textContent=x;d.dataset.l=i==2&&!c[4]?'Показания':L[i];if(i==3&&!c[4])d.className='no';});});
+ pos+=100;$('more').hidden=pos>=rows.length;
 }
-document.querySelectorAll('button[data-d]').forEach(b=>b.onclick=()=>{setRange(+b.dataset.d);show();});
-document.getElementById('show').onclick=show;
-setRange(30);show();
+async function show(){
+ const my=++req,q='from='+$('from').value+'&to='+$('to').value+($('sn').value?'&sn='+$('sn').value:''),info=$('hinfo');
+ $('dl').href='/history.csv?'+q+'&dl=1';info.textContent='Загрузка...';
+ try{const r=await fetch('/history.csv?'+q);
+  if(!r.ok){info.textContent='Память истории недоступна';return;}
+  const t=await r.text();if(my!=req)return;   // уже выбран другой период
+  rows=t.trim().split('\n').slice(1).filter(x=>x).reverse();pos=0;
+  document.querySelector('#ht tbody').replaceChildren();$('ht').hidden=!rows.length;more();
+  info.textContent=rows.length?'Записей: '+rows.length:'За этот период записей нет';
+ }catch(e){if(my==req)info.textContent='Нет связи с прибором';}
+}
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{setRange(+b.dataset.d);show();});
+$('from').onchange=$('to').onchange=()=>{mark(0);show();};$('sn').onchange=show;$('more').onclick=more;
+setRange(7);show();
 </script>
 )hist");
-    pageFoot();
+    historyCfgForm();
+    pageFoot("/history");
   }
 
   static void csvSend(void* ctx, const char* d, size_t n) {
@@ -1259,39 +1400,30 @@ setRange(30);show();
 
   // ---------- Память ----------
   void handleMemoryPage(const char* msg) {
-    pageHead();
-    char b[400];
-    server_.sendContent("<div class=\"box\">");
-    if (msg && msg[0]) {
-      snprintf(b, sizeof(b), "<p><b>%s</b></p>", msg);
-      server_.sendContent(b);
-    }
-    server_.sendContent("<h2>Память истории (LittleFS)</h2>");
+    pageHead(TAB_SETTINGS, "Память", msg, true);
     if (!hist_->ok()) {
-      server_.sendContent("<p>Файловая система недоступна: история не ведётся.</p></div>");
-      pageFoot();
+      put("<div class=\"card\">Память истории недоступна: история не ведётся.</div>");
+      pageFoot("/memory");
       return;
     }
     size_t tot = hist_->total(), use = hist_->used();
     unsigned pct = tot ? (unsigned)((uint64_t)use * 100 / tot) : 0;
-    snprintf(b, sizeof(b), "<p>Всего %u КБ, занято %u КБ (%u%%), свободно %u КБ.</p>",
-             (unsigned)(tot / 1024), (unsigned)(use / 1024), pct, (unsigned)((tot - use) / 1024));
-    server_.sendContent(b);
-    if (pct >= 90) {
-      server_.sendContent("<p><b>Занято 90% и больше: удалите старые данные или уменьшите срок хранения.</b></p>");
-    }
-    snprintf(b, sizeof(b),
-             "<form method=\"POST\" action=\"/memory/days\"><label>Срок хранения истории, дней (1-365)</label>"
-             "<input name=\"days\" type=\"number\" min=\"1\" max=\"365\" value=\"%u\">"
-             "<button type=\"submit\">Сохранить</button></form>", (unsigned)hist_->days());
-    server_.sendContent(b);
-    server_.sendContent("<form method=\"POST\" action=\"/memory/clean\"><label>Удалить записи старше даты</label>"
-                        "<input name=\"before\" type=\"date\"><label><input type=\"checkbox\" name=\"yes\" value=\"1\" "
-                        "style=\"width:auto;margin:0 6px 0 0\">Подтверждаю удаление</label>"
-                        "<button type=\"submit\">Удалить</button></form>"
-                        "<p class=\"mut\">Запись делается раз в сутки в 23:55 по местному времени, по одной строке на счётчик. "
-                        "Для удаления всей истории укажите дату в будущем.</p></div>");
-    pageFoot();
+    put("<div class=\"card\">");
+    char b[48];
+    snprintf(b, sizeof(b), "%u КБ из %u КБ (%u%%)", (unsigned)(use / 1024), (unsigned)(tot / 1024), pct);
+    putKv("Занято историей", b);
+    snprintf(b, sizeof(b), "%u КБ", (unsigned)((tot - use) / 1024));
+    putKv("Свободно", b);
+    if (pct >= 90) put("<p class=\"l2\"><b>Занято 90% и больше: удалите старые данные или уменьшите срок хранения.</b></p>");
+    put("</div><form class=\"card\" method=\"POST\" action=\"/memory/days\">");
+    putNum("days", "Хранить историю, дней (1-365)", 1, 365, hist_->days());
+    put("<button type=\"submit\">Сохранить</button></form>"
+        "<form class=\"card\" method=\"POST\" action=\"/memory/clean\"><label for=\"bf\">Удалить записи старше даты</label>"
+        "<input id=\"bf\" name=\"before\" type=\"date\" required>");
+    putCheck("yes", "Подтверждаю удаление", false);
+    put("<button type=\"submit\" class=\"red\">Удалить</button>"
+        "<p class=\"mut\">Чтобы удалить всю историю, укажите дату в будущем.</p></form>");
+    pageFoot("/memory");
   }
 
   void handleMemoryDays() {
@@ -1318,6 +1450,8 @@ setRange(30);show();
   }
 
   WebServer server_;
+  char out_[1024];                 // буфер страницы
+  size_t outLen_ = 0;
   MeterManager* meters_ = nullptr;
   WifiManager* wifi_ = nullptr;
   TimeManager* clk_ = nullptr;
