@@ -20,7 +20,9 @@
 #endif
 #define SVT_TG_Q 6                       // сообщений в очереди
 #define SVT_TG_MSG 420                   // байт на сообщение
-#define SVT_TG_MIN_BLOCK 45000UL         // нужный свободный блок памяти для TLS
+// Память для TLS: самый большой буфер около 17 КБ, всего соединение берёт примерно 40 КБ по частям
+#define SVT_TG_MIN_BLOCK 30000UL         // самый большой свободный блок
+#define SVT_TG_MIN_FREE  50000UL         // всего свободно
 
 struct TelegramSettings {
   bool enabled = false;                  // общее включение
@@ -126,7 +128,7 @@ class TelegramManager {
   bool checkToken(String& result) {
     if (!validToken(cfg.token)) { result = "токен не задан или неверного вида"; return false; }
     if (!wifi_->staConnected()) { result = "нет подключения к домашней сети"; return false; }
-    if (ESP.getMaxAllocHeap() < SVT_TG_MIN_BLOCK) { result = "мало памяти, повторите позже"; return false; }
+    if (lowMemory()) { result = "мало памяти, повторите позже"; return false; }
     WiFiClientSecure client;
 #if SVT_TG_INSECURE
     client.setInsecure();
@@ -170,7 +172,7 @@ class TelegramManager {
   bool detectChat(String& result) {
     if (!validToken(cfg.token)) { result = "сначала сохраните токен бота"; return false; }
     if (!wifi_->staConnected()) { result = "нет подключения к домашней сети"; return false; }
-    if (ESP.getMaxAllocHeap() < SVT_TG_MIN_BLOCK) { result = "мало памяти, повторите позже"; return false; }
+    if (lowMemory()) { result = "мало памяти, повторите позже"; return false; }
     WiFiClientSecure client;
 #if SVT_TG_INSECURE
     client.setInsecure();
@@ -245,6 +247,10 @@ class TelegramManager {
   }
 
  private:
+  static bool lowMemory() {
+    return ESP.getMaxAllocHeap() < SVT_TG_MIN_BLOCK || ESP.getFreeHeap() < SVT_TG_MIN_FREE;
+  }
+
   bool alarmAllowed(uint8_t meter, uint8_t type, uint32_t now) {
     if (!cfg.enabled || !cfg.alarms || alerts_->suppressed(type, now)) return false;
     MeterData m;
@@ -390,7 +396,7 @@ class TelegramManager {
       nextTry_ = now + 15000UL;
       return;
     }
-    if (ESP.getMaxAllocHeap() < SVT_TG_MIN_BLOCK) {
+    if (lowMemory()) {
       snprintf(status_, sizeof(status_), "low memory");
       nextTry_ = now + 30000UL;
       return;
@@ -415,7 +421,8 @@ class TelegramManager {
       lastOkMs_ = now ? now : 1;
       snprintf(status_, sizeof(status_), "ok");
       nextTry_ = now + 1500UL;               // пауза между сообщениями
-      SVT_SERIAL.println("TG: sent");
+      SVT_SERIAL.printf("TG: sent, min heap %u, stack %u\n", (unsigned)ESP.getMinFreeHeap(),
+                        (unsigned)uxTaskGetStackHighWaterMark(nullptr));
     } else {
       snprintf(status_, sizeof(status_), "error %d", lastCode_);
       SVT_SERIAL.printf("TG: send failed, code %d\n", lastCode_);
