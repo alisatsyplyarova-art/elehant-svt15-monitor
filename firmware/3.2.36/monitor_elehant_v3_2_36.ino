@@ -353,6 +353,8 @@ void loop() {
       MenuView v;
       svc.build(v);
       display.showMenu(v);
+    } else if (ota.showCode()) {
+      display.showCode();
 #if DISPLAY_TYPE != DISPLAY_LCD5110
     } else if (infoPage) {
       bool ok = cnt && meters.get(current, m);

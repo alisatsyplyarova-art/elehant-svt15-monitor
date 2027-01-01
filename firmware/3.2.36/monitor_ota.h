@@ -1,5 +1,6 @@
 // Обновление прошивки файлом через страницу /update.
-// Код обновления (6 цифр) создаётся на плате и виден на её экране: обе кнопки коротко, вторая страница.
+// Код обновления (6 цифр) создаётся на плате и виден только на её экране: 3 минуты после открытия
+// страницы /update (кнопки не нужны) или в окне информации: обе кнопки коротко, вторая страница.
 // Файл проверяется до записи: нужен образ программы (не merged.bin) для этой же платы и дисплея.
 // Новая версия пишется во второй раздел. Если она не запустилась или не видит настройки и историю,
 // плата возвращается к прежней.
@@ -14,6 +15,7 @@
 
 #define SVT_OTA_TRIES    5          // неверных кодов подряд
 #define SVT_OTA_LOCK_MS  600000UL   // пауза после них
+#define SVT_OTA_SHOW_MS  180000UL   // сколько код виден на экране после открытия страницы
 #define SVT_OTA_CHECK_MS 60000UL    // сколько новая версия должна проработать, чтобы остаться
 
 #define SVT_STR2(x) #x
@@ -71,7 +73,7 @@ button{width:100%;margin-top:18px;min-height:48px;font:inherit;font-weight:600;b
 <div id="info" class="m">Загрузка...</div>
 <form id="f"><label for="code">Код с экрана прибора</label>
 <input id="code" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 цифр">
-<div class="m">На приборе коротко нажмите обе кнопки, затем UP. Код в строке «Версия».</div>
+<div class="m">Код сейчас показан на экране прибора, он виден 3 минуты. <a href="/update">Показать ещё раз</a></div>
 <label for="file">Файл прошивки</label><input id="file" type="file" accept=".bin">
 <div class="m">Нужен файл .ino.bin. Файлы merged, bootloader и partitions не подходят.</div>
 <button id="go">Обновить</button></form>
@@ -79,6 +81,7 @@ button{width:100%;margin-top:18px;min-height:48px;font:inherit;font-weight:600;b
 const $=i=>document.getElementById(i);
 const say=(t,c)=>{$('s').textContent=t;$('s').className=c||''};
 const info=async()=>{const d=await(await fetch('/update/info',{cache:'no-store'})).json();return d};
+fetch('/update/show',{method:'POST'}).catch(()=>{});
 info().then(d=>{$('info').textContent='Сейчас: '+d.ver+', сборка '+d.build+'. '+(d.ready?'Место под файл: '+Math.floor(d.max/1024)+' КБ.':d.why)+(d.back?' Прошлое обновление не запустилось, плата вернулась к прежней версии.':'');if(!d.ready)$('go').disabled=true}).catch(()=>{$('info').textContent='Прибор не отвечает'});
 $('f').onsubmit=async e=>{e.preventDefault();const c=$('code').value.trim(),f=$('file').files[0];
 if(!/^\d{6}$/.test(c))return say('Введите 6 цифр кода','bad');if(!f)return say('Выберите файл','bad');
@@ -126,12 +129,14 @@ class OtaManager {
     healthy_ = had && (historyOk || !needHistory_);        // прежняя версия оставила код: настройки читаются
     SVT_SERIAL.printf("OTA: %s, image %s%s\n", slot() ? "ready" : "no second app partition", SVT_IMAGE_MARK,
                       pending_ ? ", new version on trial" : "");
-#if DISPLAY_TYPE == DISPLAY_LCD5110
-    SVT_SERIAL.printf("OTA: code %s\n", code_);          // на маленьком экране код не помещается
-#endif
 
     s->on("/update", HTTP_GET, [this]() { server_->send_P(200, "text/html; charset=utf-8", SVT_OTA_PAGE); });
     s->on("/update/info", HTTP_GET, [this]() { info(); });
+    s->on("/update/show", HTTP_POST, [this]() {            // код появляется на экране, в ответе его нет
+      showMs_ = millis();
+      show_ = true;
+      reply(true, "ok");
+    });
     s->on("/update/check", HTTP_POST, [this]() {
       const char* e = refuse();
       reply(e == nullptr, e ? e : "ok");
@@ -140,6 +145,12 @@ class OtaManager {
   }
 
   const char* code() const { return code_; }
+
+  // Показывать ли сейчас код на весь экран
+  bool showCode() {
+    if (show_ && millis() - showMs_ > SVT_OTA_SHOW_MS) show_ = false;
+    return show_ && code_[0];
+  }
 
   void loop() {
     uint32_t now = millis();
@@ -251,6 +262,7 @@ class OtaManager {
       return;
     }
     done_ = false;
+    show_ = false;
     Preferences p;
     if (p.begin("svt15ota", false)) {
       p.putBool("hist", historyOk_);      // новая версия должна открыть историю, если она открыта сейчас
@@ -273,6 +285,8 @@ class OtaManager {
   uint8_t tries_ = 0;
   uint32_t lockMs_ = 0;
   uint32_t restartAt_ = 0;
+  bool show_ = false;
+  uint32_t showMs_ = 0;
   long total_ = 0;
   int pct_ = -1;
 };
