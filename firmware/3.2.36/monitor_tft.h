@@ -121,13 +121,14 @@ class Svt15Tft {
     render();
   }
 
+  void showCode() { scene_ = CODE; render(); }                // код обновления на весь экран
   void setUpdateCode(const char* code) { updCode_ = code; }   // код обновления для окна информации
   void setWifiInfo(const WifiInfo& w) { wifi_ = w; }
   void setAlert(const AlertInfo& a) { alert_ = a; }
   void setClock(const ClockInfo& c) { clock_ = c; }
 
  private:
-  enum Scene : uint8_t { SPLASH, SEARCH, METER, MENU, INFO, UPDATE };
+  enum Scene : uint8_t { SPLASH, SEARCH, METER, MENU, INFO, UPDATE, CODE };
 
   // ---------- вывод ----------
   void invalidate() { for (uint8_t i = 0; i < MAX_BANDS; i++) sent_[i] = false; }
@@ -146,6 +147,7 @@ class Svt15Tft {
         case MENU:   drawMenu();   break;
         case INFO:   drawInfo();   break;
         case UPDATE: drawUpdate(); break;
+        case CODE:   drawCode();   break;
       }
       uint32_t k = c_.hash();
       if (sent_[i] && hash_[i] == k) continue;
@@ -245,6 +247,12 @@ class Svt15Tft {
   void drawSplash() {
     c_.textC(w_ / 2, h_ / 2 - 4, title("Монитор Элехант"), "Монитор Элехант", C_FG);
     c_.textC(w_ / 2, h_ / 2 + 16, F_S, "версия " SVT15_LCD_VERSION, C_DIM);
+  }
+
+  void drawCode() {
+    c_.textC(w_ / 2, h_ / 2 - 30, title("Код обновления"), "Код обновления", C_FG);
+    c_.textC(w_ / 2, h_ / 2 + 8, F_D34, updCode_, C_OK);
+    c_.textC(w_ / 2, h_ / 2 + 34, font(), "введите на странице", C_DIM);
   }
 
   void drawUpdate() {

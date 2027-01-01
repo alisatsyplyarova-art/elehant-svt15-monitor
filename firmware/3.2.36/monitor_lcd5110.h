@@ -66,7 +66,13 @@ class Svt15Lcd {
     lcd_.display();
   }
 
-  void setUpdateCode(const char*) {}       // код обновления на этом экране не помещается, он есть в Serial
+  void setUpdateCode(const char* c) { updCode_ = c; }
+  void showCode() {                        // код обновления на весь экран
+    lcd_.clearDisplay();
+    lcd_.setCursor(0, 8);  lcd_.print("Update code");
+    lcd_.setCursor(0, 24); lcd_.print(updCode_);
+    lcd_.display();
+  }
   void showUpdate(int pct, const char*) {
     char b[16];
     snprintf(b, sizeof(b), "Update %d%%", pct);
@@ -261,4 +267,5 @@ class Svt15Lcd {
   AlertInfo alert_;
   ClockInfo clock_;
   Adafruit_PCD8544 lcd_;
+  const char* updCode_ = "";
 };
