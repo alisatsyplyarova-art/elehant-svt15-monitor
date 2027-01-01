@@ -19,8 +19,8 @@
 // Одна вёрстка для телефона и компьютера. Всё внутри прошивки: через точку доступа интернета нет,
 // поэтому внешних шрифтов, картинок и библиотек быть не должно.
 static const char SVT_PAGE_STYLE[] = R"rawliteral(<style>
-:root{color-scheme:light dark;--bg:#f2f4f7;--card:#fff;--fg:#16191d;--mut:#5d6570;--line:#dfe3e8;--ok:#157a3c;--warn:#8a5a00;--bad:#c22630;--acc:#1f5fbf;--sec:#e6ecf5;--tot:#147850;--hot:#b4500f;--cold:#1b65a6;--old:#69727d}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1215;--card:#1a1f24;--fg:#eceff2;--mut:#9ba5b0;--line:#2d343c;--ok:#4cc274;--warn:#e0a83a;--bad:#ff7b78;--acc:#2f6fd0;--sec:#28313c}}
+:root{color-scheme:light dark;--bg:#f2f4f7;--card:#fff;--fg:#16191d;--mut:#5d6570;--line:#dfe3e8;--ok:#157a3c;--warn:#8a5a00;--bad:#c22630;--acc:#1f5fbf;--sec:#e6ecf5;--tot:#147850;--hot:#b4500f;--cold:#1b65a6;--old:#69727d;--gh:#b4500f;--gc:#1b65a6;--gt:#147850}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1215;--card:#1a1f24;--fg:#eceff2;--mut:#9ba5b0;--line:#2d343c;--ok:#4cc274;--warn:#e0a83a;--bad:#ff7b78;--acc:#2f6fd0;--sec:#28313c;--gh:#d06a28;--gc:#3987e5;--gt:#2f9e6d}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;padding:12px 12px calc(84px + env(safe-area-inset-bottom));font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);overflow-wrap:anywhere}
@@ -74,6 +74,12 @@ button:active,.btn:active{opacity:.75}button[disabled]{opacity:.5}
 :focus-visible{outline:3px solid #6aa5ff;outline-offset:2px}
 .chips{display:flex;gap:8px;margin-bottom:10px}.chips button{margin:0;min-height:46px;padding:8px 2px;font-size:15px}
 .nets button{justify-content:space-between;margin-top:8px;text-align:left;font-weight:400}
+.seg{display:flex;gap:4px;background:var(--sec);border-radius:12px;padding:3px}.seg button{margin:0;min-height:44px;background:none;color:var(--fg);font-weight:400}.seg .on{background:var(--card);font-weight:600}
+.day{display:flex;align-items:center;justify-content:space-between;margin-top:8px}.day button{width:52px;min-height:44px;margin:0;font-size:22px}
+#gr{overflow-x:auto}#gr svg{display:block}#gr text{font-size:12px;fill:var(--mut)}#gr line{stroke:var(--line)}
+.hit{fill:transparent;-webkit-tap-highlight-color:transparent;cursor:pointer}.hit:focus{outline:none}.b.dim{opacity:.4}
+.rd{margin:12px 0 8px;min-height:72px}.rd b{font-size:20px;font-variant-numeric:tabular-nums}.rd div{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:14px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 table{border-collapse:collapse;width:100%;font-size:15px}
 #qr{width:200px;max-width:100%;background:#fff;padding:6px;margin:12px auto}
 @media(max-width:699px){
@@ -1316,7 +1322,8 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     putCheck("per", "Записывать в течение дня", hist_->periodicOn());
     putNum("ivl", "Каждые, часов (1-12)", 1, 12, hist_->interval());
     put("<button type=\"submit\">Сохранить</button></form>"
-        "<p class=\"mut\">Запись за день делается всегда, в 23:55 по местному времени.</p></details>");
+        "<p class=\"mut\">Запись за день делается всегда, в 23:55 по местному времени. Чем чаще записи, тем подробнее график по часам "
+        "и тем быстрее заполняется память. Новый шаг действует только для новых записей.</p></details>");
   }
 
   void handleHistoryCfg() {
@@ -1333,18 +1340,32 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
         "<button data-d=\"30\">30 дн.</button><button data-d=\"60\">60 дн.</button></div>"
         "<div class=\"two\"><div><label for=\"from\">С</label><input type=\"date\" id=\"from\"></div>"
         "<div><label for=\"to\">По</label><input type=\"date\" id=\"to\"></div></div>"
-        "<label for=\"sn\">Счётчик</label><select id=\"sn\"><option value=\"\">Все</option>");
+        "<label for=\"sn\">Счётчик</label><select id=\"sn\">");
     for (uint8_t i = 0; i < meters_->count(); i++) {
       MeterData m;
-      if (meters_->get(i, m)) putf("<option value=\"%lu\">%s № %lu</option>", (unsigned long)m.id, typeRu(m.type), (unsigned long)m.id);
+      if (!meters_->get(i, m)) continue;
+      putf("<option value=\"%lu\" data-t=\"%u\" data-two=\"%u\" data-dec=\"%u\" data-a=\"", (unsigned long)m.id, (unsigned)m.type,
+           m.twoTariff ? 1u : 0u, (unsigned)m.dec);
+      put(esc(String(tariffRu(m, 1))));
+      put("\" data-b=\"");
+      put(esc(String(tariffRu(m, 2))));
+      putf("\">%s № %lu</option>", typeRu(m.type), (unsigned long)m.id);
     }
+    put("<option value=\"\">Все</option>");
     put(R"hist(</select>
 <a class="btn sec" id="dl" href="/history.csv?dl=1">Скачать CSV</a></div>
-<div class="card"><div class="mut" id="hinfo" role="status">Загрузка...</div>
+<div class="card" id="gcard"><h2>Расход</h2>
+<div class="seg"><button id="gd">По дням</button><button id="ghr">По часам</button></div>
+<div class="day" id="dn" hidden><button class="sec" id="dp" aria-label="Предыдущий день">‹</button><b id="dt"></b><button class="sec" id="dx" aria-label="Следующий день">›</button></div>
+<div class="rd" id="rd" aria-live="polite"></div><div id="gr"></div><p class="mut" id="gn"></p></div>
+<div class="card"><h2>Записи</h2><div class="mut" id="hinfo" role="status">Загрузка...</div>
 <table id="ht"><thead><tr><th>Дата и время</th><th>Счётчик</th><th>Тариф 1</th><th>Тариф 2</th>
 <th>Темп.</th><th>Батарея</th><th>Сигнал</th><th>Возраст</th></tr></thead><tbody></tbody></table>
 <button class="sec" id="more" hidden>Показать ещё</button></div>
-<script>
+)hist");
+    // шаг записи нужен подписи под графиком
+    putf("<script>const STEP=%u,PER=%d;\n", (unsigned)hist_->interval(), hist_->periodicOn() ? 1 : 0);
+    put(R"hist(
 const $=i=>document.getElementById(i),TN={1:'Газ',2:'Вода',4:'Тепло'};
 const L=['','','Тариф 1','Тариф 2','Темп.','Батарея','Сигнал','Возраст'];
 let rows=[],pos=0,req=0;
@@ -1358,13 +1379,89 @@ function more(){
   .forEach((x,i)=>{const d=tr.insertCell();d.textContent=x;d.dataset.l=i==2&&!c[4]?'Показания':L[i];if(i==3&&!c[4])d.className='no';});});
  pos+=100;$('more').hidden=pos>=rows.length;
 }
+// ---- график: расход это разница соседних записей, сами записи на плате не меняются ----
+const DAY=864e5,iso=t=>new Date(t).toISOString().slice(0,10),ts=(d,h)=>Date.parse(d+'T'+(h||'23:55')+':00Z');
+const dm=t=>iso(t).slice(8)+'.'+iso(t).slice(5,7),hm=t=>new Date(t).toISOString().slice(11,16);
+let iv=[],hours=false,day=0;
+function meta(){const d=$('sn').selectedOptions[0].dataset,w=d.t==2;
+ return {two:d.two==1,a:d.a,b:d.b,k:w?1000:1,u:w?'л':(d.t==4?'ГДж':'м³'),dec:w?Math.max(0,d.dec-3):+d.dec};}
+const fmt=(v,m)=>v.toFixed(m.dec)+' '+m.u;
+// интервалы между записями; строки с возрастом 999 дописаны после простоя и расхода не показывают
+function parse(all){
+ const m=meta();let p=all.map(l=>l.split(',')).filter(c=>c[8]!=='999'&&c[3]!==''&&(!m.two||c[4]!==''))
+  .map(c=>({t:ts(c[0],c[9]),a:+c[3],b:m.two?+c[4]:0})).sort((x,y)=>x.t-y.t);
+ p=p.filter((x,i)=>i==p.length-1||p[i+1].t-x.t>18e5);   // 23:55 и 00:00 это одна граница суток
+ iv=[];for(let i=1;i<p.length;i++){const x=p[i-1],y=p[i],a=(y.a-x.a)*m.k,b=(y.b-x.b)*m.k;
+  if(a>=0&&b>=0)iv.push({s:x.t,e:y.t,a,b});}            // показания уменьшились: счётчик заменён
+}
+function svg(n,o,par){const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in o)e.setAttribute(k,o[k]);par.append(e);return e;}
+function nice(v){const p=10**Math.floor(Math.log10(v));return [1,1.5,2,2.5,3,4,5,6,8,10].map(x=>x*p).find(x=>x>=v);}
+function read(head,a,b){
+ const m=meta(),l=document.createElement('div'),h=document.createElement('div'),v=document.createElement('b');
+ h.className='mut';h.textContent=head;v.textContent=a===null?'—':fmt(a+b,m);
+ if(m.two)[[m.a,a,'--gh'],[m.b,b,'--gc']].forEach(x=>{const q=document.createElement('span'),w=document.createElement('i');w.className='sw';w.style.background='var('+x[2]+')';
+  q.append(w,x[0]+' '+(x[1]===null?'—':fmt(x[1],m)));l.append(q);});
+ $('rd').replaceChildren(h,v,l);}
+function draw(){
+ const on=!!$('sn').value;$('gcard').hidden=!on;if(!on)return;
+ const from=ts($('from').value,'00:00'),to=ts($('to').value,'00:00'),m=meta();
+ $('gd').className=hours?'':'on';$('ghr').className=hours?'on':'';$('gd').setAttribute('aria-pressed',!hours);$('ghr').setAttribute('aria-pressed',hours);
+ $('dn').hidden=!hours;day=Math.min(Math.max(day,from),to);
+ let bars=[],note='',head;
+ if(hours){
+  $('dt').textContent=dm(day)+'.'+iso(day).slice(0,4);$('dp').disabled=day<=from;$('dx').disabled=day>=to;
+  // длиннее 12 часов: по часам такой расход не разложить
+  bars=iv.filter(x=>x.s>=day-3e5&&x.s<day+DAY-3e5&&x.e-x.s<=DAY/2).map(x=>({x0:(x.s-day)/DAY,x1:Math.min(1,(x.e-day)/DAY),a:x.a,b:x.b,n:hm(x.s)+' – '+hm(x.e)}));
+  head='За день по записям';
+  if(!bars.length)note='За этот день нет записей по часам.';
+  else if(STEP>1)note='Запись идёт каждые '+STEP+' ч, поэтому один столбик это '+STEP+' ч.';
+  if(!PER)note='Запись в течение дня выключена, есть только одна запись в сутки. Включите её ниже.';
+ }else{
+  const n=Math.round((to-from)/DAY)+1,d=Array.from({length:Math.max(0,n)},()=>null);let lost=0;
+  iv.forEach(x=>{const i=Math.floor(((x.s+x.e)/2-from)/DAY);
+   if(x.e-x.s>26*36e5){if(x.e>from&&x.s<to+DAY)lost+=x.a+x.b;return;}
+   if(i>=0&&i<n){d[i]=d[i]||{a:0,b:0};d[i].a+=x.a;d[i].b+=x.b;}});
+  bars=d.map((v,i)=>({x0:i/n,x1:(i+1)/n,a:v&&v.a,b:v&&v.b,n:dm(from+i*DAY)}));
+  head='За период '+dm(from)+' – '+dm(to);
+  if(!d.some(x=>x))note='Для графика нужны записи хотя бы за двое суток.';
+  if(lost>0)note='Ещё '+fmt(lost,m)+' израсходовано за время без записей, по дням этот расход не разложить.';
+ }
+ const ok=bars.filter(x=>x.a!==null),A=ok.reduce((q,x)=>q+x.a,0),B=ok.reduce((q,x)=>q+x.b,0);
+ const rest=()=>read(head,ok.length?A:null,ok.length?B:null);rest();$('gn').textContent=note;
+ const g=$('gr');g.replaceChildren();if(!ok.length)return;
+ const W=Math.max(g.clientWidth,hours?0:bars.length*4.6+48),H=190,T=10,Y=H-24,X=44,PW=W-X-4,max=nice(Math.max(...ok.map(x=>x.a+x.b))||1);
+ const S=svg('svg',{width:W,height:H,role:'group','aria-label':'Расход, '+m.u},g);
+ const y=v=>Y-(Y-T)*v/max;
+ [0,max/2,max].forEach(v=>{svg('line',{x1:X,x2:W,y1:y(v),y2:y(v)},S);svg('text',{x:X-6,y:y(v)+4,'text-anchor':'end'},S).textContent=+v.toPrecision(3);});
+ svg('text',{x:0,y:H-6},S).textContent=m.u;
+ const lab=(x,t,a)=>{svg('text',{x,y:H-6,'text-anchor':a||'middle'},S).textContent=t;};
+ if(hours)[0,6,12,18,24].forEach(h=>lab(X+PW*h/24,h+':00',h==24?'end':h==0?'start':'middle'));
+ else{const k=Math.ceil(bars.length/Math.max(1,Math.floor(PW/48)));bars.forEach((b,i)=>{if(i%k==0&&X+PW*(b.x0+b.x1)/2<W-16)lab(X+PW*(b.x0+b.x1)/2,b.n);});}
+ const all=[];
+ const pick=i=>{all.forEach((e,j)=>e.classList.toggle('dim',i!==null&&i!=j));if(i===null)rest();else read(bars[i].n+(bars[i].a===null?', нет записей':''),bars[i].a,bars[i].b);};
+ bars.forEach((b,i)=>{
+  const x0=X+PW*b.x0,w=PW*(b.x1-b.x0),bw=Math.min(24,Math.max(2,w-2)),x=x0+(w-bw)/2,e=svg('g',{class:'b'},S);all.push(e);
+  const col=(v,base,c,top)=>{const h=(Y-T)*v/max;if(h<=0)return;const r=top?Math.min(4,bw/2,h):0,t=base-h;
+   svg('path',{fill:'var('+c+')',d:`M${x} ${base}V${t+r}Q${x} ${t} ${x+r} ${t}H${x+bw-r}Q${x+bw} ${t} ${x+bw} ${t+r}V${base}Z`},e);};
+  if(b.a!==null){if(m.two){const ha=(Y-T)*b.a/max,g2=ha>3&&b.b>0?2:0;col(b.a-(g2?2*max/(Y-T):0),Y,'--gh',b.b<=0);col(b.b,Y-ha,'--gc',true);}else col(b.a,Y,'--gt',true);}
+  const z=svg('rect',{class:'hit',x:x0,y:0,width:w,height:H,tabindex:i==bars.length-1?0:-1,role:'img','aria-label':b.n+': '+(b.a===null?'нет записей':fmt(b.a+b.b,m))},S);
+  z.onpointerenter=z.onfocus=z.onclick=()=>pick(i);z.onpointerleave=ev=>{if(ev.pointerType=='mouse')pick(null);};z.onblur=()=>pick(null);
+  z.onkeydown=ev=>{const q=ev.key=='ArrowLeft'?-1:ev.key=='ArrowRight'?1:0,h=S.querySelectorAll('.hit');if(q&&h[i+q]){ev.preventDefault();h[i+q].focus();}};
+ });
+ g.scrollLeft=W;
+}
+$('gd').onclick=()=>{hours=false;draw();};$('ghr').onclick=()=>{hours=true;draw();};
+$('dp').onclick=()=>{day-=DAY;draw();};$('dx').onclick=()=>{day+=DAY;draw();};
+addEventListener('resize',()=>{if($('gr').firstChild&&$('gr').clientWidth!=lastW){lastW=$('gr').clientWidth;draw();}});let lastW=0;
 async function show(){
- const my=++req,q='from='+$('from').value+'&to='+$('to').value+($('sn').value?'&sn='+$('sn').value:''),info=$('hinfo');
- $('dl').href='/history.csv?'+q+'&dl=1';info.textContent='Загрузка...';
- try{const r=await fetch('/history.csv?'+q);
+ const f=$('from').value,my=++req,tail='&to='+$('to').value+($('sn').value?'&sn='+$('sn').value:''),info=$('hinfo');
+ if(!f||!$('to').value)return;
+ $('dl').href='/history.csv?from='+f+tail+'&dl=1';info.textContent='Загрузка...';
+ try{const r=await fetch('/history.csv?from='+iso(ts(f)-DAY)+tail);
   if(!r.ok){info.textContent='Память истории недоступна';return;}
   const t=await r.text();if(my!=req)return;   // уже выбран другой период
-  rows=t.trim().split('\n').slice(1).filter(x=>x).reverse();pos=0;
+  const all=t.trim().split('\n').slice(1).filter(x=>x);if($('sn').value)parse(all);
+  day=ts($('to').value,'00:00');draw();rows=all.filter(x=>x.slice(0,10)>=f).reverse();pos=0;
   document.querySelector('#ht tbody').replaceChildren();$('ht').hidden=!rows.length;more();
   info.textContent=rows.length?'Записей: '+rows.length:'За этот период записей нет';
  }catch(e){if(my==req)info.textContent='Нет связи с прибором';}

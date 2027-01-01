@@ -58,13 +58,31 @@ int main(int argc, char** argv) {
     meters.update(meter(2, 12345678, 123.45, 234.56, true, 87, -67, 42), &n);
     meters.update(meter(2, 87654321, 48.207, 91.3, true, 12, -88, 260), &n);
     meters.update(meter(1, 5550123, 1204.87, 0, false, 64, -79, 400000), &n);
-    for (int d = 40; d >= 0; d--) for (int h = 0; h < 24; h += 6) {
-      char b[160], day[11];
+    // История как на плате: запись каждые 2 часа и в 23:55, неделю назад трое суток плата была выключена
+    static const double DAYUSE[12] = {0, 0, 0, 30, 24, 8, 6, 9, 8, 14, 34, 17};   // литры за два часа
+    double a = 110, b = 210, gas = 1100;
+    for (int d = 40; d >= 0; d--) {
+      char day[11];
       TimeManager::fmtDate(clk.local() - d * 86400, day);
-      double k = d + (24 - h) / 24.0;
-      snprintf(b, sizeof(b), "%s,12345678,2,%.3f,%.3f,21.4,87,-67,0,%02d:00\n%s,5550123,1,%.3f,,,64,-79,999,%02d:00\n",
-               day, 123.45 - k * 0.21, 234.56 - k * 0.34, h, day, 1204.87 - k * 2.1, h);
-      LittleFS.main += b;
+      bool off = d >= 12 && d <= 14;
+      for (int h = 0; h <= 12; h++) {
+        if (d == 0 && h * 120 > (int)clk.minuteOfDay()) break;
+        char l[200];
+        if (!off) {
+          snprintf(l, sizeof(l), "%s,12345678,2,%.3f,%.3f,21.4,87,-67,0,%02d:%s\n%s,5550123,1,%.3f,,,64,-79,0,%02d:%s\n",
+                   day, a, b, h == 12 ? 23 : h * 2, h == 12 ? "55" : "00", day, gas, h == 12 ? 23 : h * 2, h == 12 ? "55" : "00");
+          LittleFS.main += l;
+        } else if (h == 12) {
+          snprintf(l, sizeof(l), "%s,12345678,2,%.3f,%.3f,21.4,87,-67,999,23:55\n", day, a, b);
+          LittleFS.main += l;
+        }
+        if (h < 12) {
+          double k = 0.7 + ((d * 7 + h * 3) % 10) * 0.07;
+          a += DAYUSE[h] * k * 0.4 / 1000;
+          b += DAYUSE[h] * k / 1000;
+          gas += 0.1 + k * 0.1;
+        }
+      }
     }
     wifi.saveSta("Home_24", "password", true);
     WiFi.up = true;
