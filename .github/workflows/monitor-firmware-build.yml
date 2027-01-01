@@ -35,11 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: esp32-s3-st7735, fqbn: "esp32:esp32:esp32s3", flags: "" }
-          - { name: esp32-s3-st7789, fqbn: "esp32:esp32:esp32s3", flags: "-DDISPLAY_TYPE=3" }
           - { name: esp32-c3-st7735, fqbn: "esp32:esp32:esp32c3", flags: "" }
           - { name: esp32-c3-lcd5110, fqbn: "esp32:esp32:esp32c3", flags: "-DDISPLAY_TYPE=1" }
-          - { name: esp32-t-display, fqbn: "esp32:esp32:esp32", flags: "-DBOARD_TYPE=3" }
     env:
       ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
     steps:

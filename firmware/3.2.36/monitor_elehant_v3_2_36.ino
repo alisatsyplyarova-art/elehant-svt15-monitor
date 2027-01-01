@@ -1,5 +1,4 @@
-// Версия 3.2.36, изменения: новый цветной экран (русский текст, без мерцания, подстройка под размер дисплея);
-// плата ESP32-C3 или ESP32-S3 определяется сама по выбору в Arduino IDE.
+// Версия 3.2.36, изменения: новый цветной экран (русский текст, без мерцания, подстройка под размер дисплея).
 // Monitor Elehant (monitor_elehant): BLE-приём (пассивный) + таблица счётчиков + дисплей + Wi-Fi AP+STA + WEB + Serial0
 // Плата и дисплей выбираются ниже (BOARD_TYPE, DISPLAY_TYPE). Пины: monitor_boards.h, общие настройки: monitor_profile.h
 
@@ -12,17 +11,8 @@
 #define BOARD_ESP32   2
 #define BOARD_ESP32T  3
 #define BOARD_ESP32S  4
-// ESP32-C3 и ESP32-S3 определяются сами по плате, выбранной в Arduino IDE.
-// Для классического ESP32 выберите 2 или 3 в строке с пометкой ниже.
-#include <Arduino.h>
 #ifndef BOARD_TYPE
-  #if defined(CONFIG_IDF_TARGET_ESP32S3)
-    #define BOARD_TYPE  BOARD_ESP32S
-  #elif defined(CONFIG_IDF_TARGET_ESP32C3)
-    #define BOARD_TYPE  BOARD_ESP32C3
-  #else
-    #define BOARD_TYPE  2   // <-- классический ESP32: 2 (DevKit) или 3 (T-Display)
-  #endif
+#define BOARD_TYPE    1   // <-- ВЫБОР ПЛАТЫ: 1, 2, 3 или 4
 #endif
 // ===========================================================
 
