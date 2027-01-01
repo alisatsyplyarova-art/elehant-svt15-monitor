@@ -66,6 +66,7 @@ class MeterManager {
   int update(const MeterData& in, uint8_t* total) {
     MeterData m = in;
     int idx = -1;
+    bool room = meters_.reserve(count_);       // место под новый счётчик берём до блокировки
     portENTER_CRITICAL(&svtMux);
     for (uint8_t i = 0; i < count_; i++) {
       if (meters_[i].id == m.id && meters_[i].type == m.type) { idx = i; break; }
@@ -76,7 +77,7 @@ class MeterManager {
       if (!m.hasT2) { m.t2 = meters_[idx].t2; m.hasT2 = meters_[idx].hasT2; m.mem |= meters_[idx].mem & 2; }
       if (m.mem) m.seenUtc = meters_[idx].seenUtc;   // один из тарифов ещё из памяти
       if (m.t1 != meters_[idx].t1 || m.t2 != meters_[idx].t2) valueDirty_ = true;
-    } else if (count_ < MAX_METERS) {
+    } else if (room) {
       idx = count_++;
       newPending_ = true;
     }
@@ -172,7 +173,7 @@ class MeterManager {
   }
 
  private:
-  MeterData meters_[MAX_METERS];
+  PerMeter<MeterData, MAX_METERS> meters_;
   volatile uint8_t count_ = 0;
   volatile bool dirty_ = false;
   volatile bool valueDirty_ = false;     // изменились сами показания

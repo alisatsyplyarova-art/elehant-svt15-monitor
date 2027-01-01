@@ -300,19 +300,46 @@ class Svt15Web {
   }
 
   // ---------- отдача страниц: через буфер out_, без больших String ----------
-  // Мелкие куски копятся и уходят одним пакетом: быстрее по Wi-Fi и не дробит память платы.
+  // Ответ уходит кусками по 1 КБ, каждый одной записью вместе со служебными строками HTTP:
+  // стек сети держит отправленное в памяти, пока телефон не подтвердит приём, и мелкие записи
+  // занимают там намного больше своего размера.
+  #define SVT_WEB_MIN_HEAP 36000     // меньше свободно: ждём, пока телефон примет отправленное
+  #define SVT_WEB_MAX_WAIT 1000      // но не дольше стольких миллисекунд на один ответ
   void flushOut() {
-    if (outLen_) server_.sendContent(out_, outLen_);   // пустой кусок завершил бы HTTP-ответ
+    if (!outLen_) return;            // пустой кусок завершил бы HTTP-ответ
+    while (ESP.getFreeHeap() < SVT_WEB_MIN_HEAP && waited_ < SVT_WEB_MAX_WAIT && server_.client().connected()) {
+      delay(5);
+      waited_ += 5;
+    }
+    if (server_.version() == "HTTP/1.0") {   // старый клиент: служебных строк у кусков нет
+      server_.client().write(out_ + OUT_HEAD, outLen_);
+    } else {
+      char h[OUT_HEAD + 1];
+      snprintf(h, sizeof(h), "%04x\r\n", (unsigned)outLen_);
+      memcpy(out_, h, OUT_HEAD);
+      memcpy(out_ + OUT_HEAD + outLen_, "\r\n", 2);
+      server_.client().write(out_, OUT_HEAD + outLen_ + 2);
+    }
     outLen_ = 0;
   }
-  void put(const char* s) {
-    size_t n = strlen(s);
-    if (outLen_ + n > sizeof(out_)) flushOut();
-    if (n > sizeof(out_)) { server_.sendContent(s, n); return; }
-    memcpy(out_ + outLen_, s, n);
-    outLen_ += n;
+  void endOut() {
+    flushOut();
+    server_.sendContent("", 0);
+    waited_ = 0;
   }
-  void put(const String& s) { put(s.c_str()); }
+  void put(const char* s, size_t n) {
+    while (n) {
+      size_t k = OUT_SIZE - outLen_;
+      if (k > n) k = n;
+      memcpy(out_ + OUT_HEAD + outLen_, s, k);
+      outLen_ += k;
+      s += k;
+      n -= k;
+      if (outLen_ == OUT_SIZE) flushOut();
+    }
+  }
+  void put(const char* s) { put(s, strlen(s)); }
+  void put(const String& s) { put(s.c_str(), s.length()); }
   void putf(const char* fmt, ...) __attribute__((format(printf, 2, 3))) {
     char b[600];
     va_list a;
@@ -324,7 +351,6 @@ class Svt15Web {
   }
 
   void pageHead(SvtTab tab, const char* title = nullptr, const char* msg = nullptr, bool sub = false, bool wide = false) {
-    outLen_ = 0;
     server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
     server_.send(200, "text/html; charset=utf-8", "");
     put(SVT_PAGE_MAIN);
@@ -355,8 +381,7 @@ class Svt15Web {
     put("</main><script>");
     if (url && server_.method() == HTTP_POST) { put("history.replaceState(null,'','"); put(url); put("');"); }
     put(SVT_FORM_JS SVT_SYNC_JS "</script></body></html>");
-    flushOut();
-    server_.sendContent("");
+    endOut();
   }
 
   // Части форм
@@ -405,7 +430,7 @@ class Svt15Web {
              SVT15_LCD_VERSION, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
              (unsigned long)(millis() / 1000UL),
              sta.c_str());
-    server_.sendContent(buf);
+    put(buf);
     uint8_t n = meters_->count();
     bool first = true;
     for (uint8_t i = 0; i < n; i++) {
@@ -426,15 +451,15 @@ class Svt15Web {
                m.twoTariff ? "true" : "false", svt15Unit(m.type), t1, t2, total, tp,
                m.battery, m.fw, m.rssi,
                (unsigned long)(svt15AgeMs(m, millis()) / 1000UL), svt15Quality(m), st, (int)lvl, (unsigned)m.dec);
-      server_.sendContent(buf);
+      put(buf);
       // названия тарифов, заданные пользователем (пусто: страница подставит своё)
       String nm = String("\"n1\":\"") + jsonEsc(String(store_->customName(m.type, m.id, 1))) + "\",\"n2\":\"" +
                   jsonEsc(String(store_->customName(m.type, m.id, 2))) + "\"}";
-      server_.sendContent(nm);
+      put(nm);
       first = false;
     }
-    server_.sendContent("]}");
-    server_.sendContent("");
+    put("]}");
+    endOut();
   }
 
   void handleWifi(const char* msg) {
@@ -562,11 +587,11 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     server_.send(200, "application/json; charset=utf-8", "");
     if (n == WIFI_SCAN_FAILED) {
       WiFi.scanNetworks(true);
-      server_.sendContent("{\"state\":\"run\"}");
+      put("{\"state\":\"run\"}");
     } else if (n == WIFI_SCAN_RUNNING) {
-      server_.sendContent("{\"state\":\"run\"}");
+      put("{\"state\":\"run\"}");
     } else {
-      server_.sendContent("{\"state\":\"done\",\"nets\":[");
+      put("{\"state\":\"done\",\"nets\":[");
       bool first = true;
       for (int i = 0; i < n; i++) {
         String s = WiFi.SSID(i);
@@ -577,13 +602,13 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
         item += "\",\"r\":";
         item += String(WiFi.RSSI(i));
         item += "}";
-        server_.sendContent(item);
+        put(item);
         first = false;
       }
-      server_.sendContent("]}");
+      put("]}");
       WiFi.scanDelete();
     }
-    server_.sendContent("");
+    endOut();
   }
 
   static void tzLabel(int m, char* out, size_t n) {
@@ -875,7 +900,6 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
   }
 
   // ---------- Telegram ----------
-  static void qrOut(void* ctx, const char* d, size_t n) { ((WebServer*)ctx)->sendContent(d, n); }
 
   void handleTelegramPage(const char* msg) {
     pageHead(TAB_SETTINGS, "Telegram", msg, true);
@@ -970,7 +994,7 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     char b[160];
     snprintf(b, sizeof(b), "{\"ver\":\"%s\",\"time\":%lu,\"meters\":{", SVT15_LCD_VERSION,
              (unsigned long)(clk_->valid() ? clk_->utc() : 0));
-    server_.sendContent(b);
+    put(b);
     uint8_t n = meters_->count();
     bool first = true;
     for (uint8_t i = 0; i < n; i++) {
@@ -997,11 +1021,11 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
                m.twoTariff ? "true" : "false", svt15Unit(m.type), t1, t2, total, tp,
                (unsigned)m.battery, (int)m.rssi, q < 0 ? "null" : (String(q)).c_str(), st,
                (unsigned long)(svt15AgeMs(m, millis()) / 1000UL), fw);
-      server_.sendContent(body);
+      put(body);
       first = false;
     }
-    server_.sendContent("}}");
-    server_.sendContent("");
+    put("}}");
+    endOut();
   }
 
   // ---------- Файл для Home Assistant: генерирует плата (реальный IP и серийные номера) ----------
@@ -1016,10 +1040,10 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
              "    scan_interval: %d\n"
              "    value_template: \"{{ value_json.meters['%lu'].%s }}\"\n",
              label, (unsigned long)sn, field, ip, interval, (unsigned long)sn, field);
-    server_.sendContent(b);
-    if (unit && unit[0]) { snprintf(b, sizeof(b), "    unit_of_measurement: \"%s\"\n", unit); server_.sendContent(b); }
-    if (devClass && devClass[0]) { snprintf(b, sizeof(b), "    device_class: %s\n", devClass); server_.sendContent(b); }
-    if (stateClass && stateClass[0]) { snprintf(b, sizeof(b), "    state_class: %s\n", stateClass); server_.sendContent(b); }
+    put(b);
+    if (unit && unit[0]) { snprintf(b, sizeof(b), "    unit_of_measurement: \"%s\"\n", unit); put(b); }
+    if (devClass && devClass[0]) { snprintf(b, sizeof(b), "    device_class: %s\n", devClass); put(b); }
+    if (stateClass && stateClass[0]) { snprintf(b, sizeof(b), "    state_class: %s\n", stateClass); put(b); }
   }
 
   void handleHaYaml() {
@@ -1045,14 +1069,14 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     server_.send(200, "text/plain; charset=utf-8", "");
     char b[260];
     snprintf(b, sizeof(b), "# Файл для Home Assistant, создан платой Monitor Elehant %s\n# IP платы: %s\n", SVT15_LCD_VERSION, ip.c_str());
-    server_.sendContent(b);
-    if (!up) server_.sendContent("# ВНИМАНИЕ: плата не в домашней сети, адрес 192.168.4.1 из Home Assistant недоступен.\n# Подключите домашний Wi-Fi и скачайте файл снова.\n");
+    put(b);
+    if (!up) put("# ВНИМАНИЕ: плата не в домашней сети, адрес 192.168.4.1 из Home Assistant недоступен.\n# Подключите домашний Wi-Fi и скачайте файл снова.\n");
     if (n == 0) {
-      server_.sendContent("sensor: []\nbinary_sensor: []\n");
-      server_.sendContent("");
+      put("sensor: []\nbinary_sensor: []\n");
+      endOut();
       return;
     }
-    server_.sendContent("sensor:\n");
+    put("sensor:\n");
     for (uint8_t i = 0; i < meters_->count(); i++) {
       MeterData m;
       if (!meters_->get(i, m) || !want(m)) continue;
@@ -1082,7 +1106,7 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
       snprintf(lbl, sizeof(lbl), "%s %lu данные, с", tl, (unsigned long)sn);
       haSensor(ip.c_str(), sn, "age_s", lbl, "s", "", "measurement", 60);
     }
-    server_.sendContent("binary_sensor:\n");
+    put("binary_sensor:\n");
     for (uint8_t i = 0; i < meters_->count(); i++) {
       MeterData m;
       if (!meters_->get(i, m) || !want(m)) continue;
@@ -1097,9 +1121,9 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
                "    value_template: \"{{ value_json.meters['%lu'].status != 'OK' }}\"\n"
                "    device_class: problem\n",
                tl, (unsigned long)m.id, (unsigned long)m.id, ip.c_str(), (unsigned long)m.id);
-      server_.sendContent(b2);
+      put(b2);
     }
-    server_.sendContent("");
+    endOut();
   }
 
   // ---------- Сброс настроек ----------
@@ -1146,8 +1170,8 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     server_.sendHeader("Cache-Control", "max-age=86400");
     server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
     server_.send(200, "application/javascript; charset=utf-8", "");
-    server_.sendContent(SVT_QRJS, sizeof(SVT_QRJS) - 1);
-    server_.sendContent("");
+    put(SVT_QRJS, sizeof(SVT_QRJS) - 1);
+    endOut();
   }
 
   void handleTelegramDetect() {
@@ -1505,7 +1529,7 @@ setRange(7);show();
   }
 
   static void csvSend(void* ctx, const char* d, size_t n) {
-    ((WebServer*)ctx)->sendContent(d, n);
+    ((Svt15Web*)ctx)->put(d, n);
   }
 
   void handleCsv() {
@@ -1517,11 +1541,11 @@ setRange(7);show();
     if (server_.arg("dl").length() > 0) server_.sendHeader("Content-Disposition", "attachment; filename=history.csv");
     server_.setContentLength(CONTENT_LENGTH_UNKNOWN);
     server_.send(200, "text/csv; charset=utf-8", "");
-    server_.sendContent("date,sn,type,tariff1,tariff2,temp_c,battery_pct,rssi_dbm,age_h,time\n");
+    put("date,sn,type,tariff1,tariff2,temp_c,battery_pct,rssi_dbm,age_h,time\n");
     hist_->csvFilter(validDate(from) ? from.c_str() : "0000-00-00",
                      validDate(to) ? to.c_str() : "9999-99-99",
-                     sn.length() > 0 ? (long)sn.toInt() : -1, csvSend, &server_);
-    server_.sendContent("");
+                     sn.length() > 0 ? (long)sn.toInt() : -1, csvSend, this);
+    endOut();
   }
 
   // ---------- Память ----------
@@ -1576,8 +1600,10 @@ setRange(7);show();
   }
 
   WebServer server_;
-  char out_[1024];                 // буфер страницы
+  static const size_t OUT_HEAD = 6, OUT_SIZE = 1024;
+  char out_[OUT_HEAD + OUT_SIZE + 2];   // буфер ответа: длина куска, данные, перевод строки
   size_t outLen_ = 0;
+  uint32_t waited_ = 0;
   MeterManager* meters_ = nullptr;
   WifiManager* wifi_ = nullptr;
   TimeManager* clk_ = nullptr;

@@ -318,7 +318,9 @@ class TelegramManager {
   bool enqueue(const char* text) {
     if (!cfg.enabled || !configured()) { snprintf(status_, sizeof(status_), "not configured"); return false; }
     if (qn_ >= SVT_TG_Q) return false;
-    snprintf(q_[(qh_ + qn_) % SVT_TG_Q], SVT_TG_MSG, "%s", text);
+    char* copy = strdup(text);
+    if (!copy) return false;
+    q_[(qh_ + qn_) % SVT_TG_Q] = copy;
     qn_++;
     return true;
   }
@@ -405,6 +407,8 @@ class TelegramManager {
       }
       qScheduledMeter_[qh_] = 255;
       qScheduledKey_[qh_] = 0;
+      free(q_[qh_]);
+      q_[qh_] = nullptr;
       qh_ = (qh_ + 1) % SVT_TG_Q;
       qn_--;
       fails_ = 0;
@@ -418,6 +422,8 @@ class TelegramManager {
       if (++fails_ >= 3) {                   // сообщение удаляем, но расписание НЕ помечаем выполненным
         qScheduledMeter_[qh_] = 255;
         qScheduledKey_[qh_] = 0;
+        free(q_[qh_]);
+        q_[qh_] = nullptr;
         qh_ = (qh_ + 1) % SVT_TG_Q;
         qn_--;
         fails_ = 0;
@@ -459,14 +465,14 @@ class TelegramManager {
   TimeManager* clk_ = nullptr;
   WifiManager* wifi_ = nullptr;
   MeterCfgStore* store_ = nullptr;
-  char q_[SVT_TG_Q][SVT_TG_MSG];
+  char* q_[SVT_TG_Q] = {nullptr};        // память занята, только пока сообщение ждёт отправки
   // Метаданные очереди: для плановых сообщений сохраняем счётчик и дату.
   // 255 означает обычное (неплановое) сообщение.
   uint8_t qScheduledMeter_[SVT_TG_Q] = {255,255,255,255,255,255};
   uint32_t qScheduledKey_[SVT_TG_Q] = {};
   uint8_t qh_ = 0, qn_ = 0;
   uint8_t nowIdx_ = 255;                 // 255: передача по кнопке не идёт
-  uint32_t lastAlarm_[MAX_METERS][AL_COUNT] = {};   // когда отправлено уведомление о тревоге (0: не отправлялось)
+  PerMeter<std::array<uint32_t, AL_COUNT>, MAX_METERS> lastAlarm_;   // когда отправлено уведомление о тревоге (0: не отправлялось)
   uint32_t lastScan_ = 0;
   uint32_t nextTry_ = 0;
   uint8_t fails_ = 0;

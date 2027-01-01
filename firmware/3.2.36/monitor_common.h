@@ -1,6 +1,8 @@
 // Общие определения: данные счётчика, пороги, статус, вывод в Serial
 #pragma once
 #include <Arduino.h>
+#include <array>
+#include <new>
 #include "monitor_boards.h"    // плата: пины, память, SVT_SERIAL
 #include "monitor_profile.h"   // общие настройки
 
@@ -43,6 +45,30 @@ struct MeterData {
   // для отладки
   uint8_t  model = 0, version = 0, flags = 0;
   uint32_t rawOwn = 0, rawPaired = 0;
+};
+
+// Массив записей по счётчикам: память берётся, когда счётчик появился, и больше не освобождается.
+// Таблица на 40 счётчиков занимала бы ОЗУ всегда, а её не хватает на HTTPS (Telegram).
+template <class T, uint8_t N>
+class PerMeter {
+ public:
+  bool reserve(uint8_t i) {
+    if (i >= N) return false;
+    if (!p_[i]) p_[i] = new (std::nothrow) T();
+    return p_[i] != nullptr;
+  }
+  T& operator[](uint8_t i) {
+    if (reserve(i)) return *p_[i];
+    static T spare;                 // памяти нет: запись не сохранится, но плата не упадёт
+    return spare = T();
+  }
+  const T& operator[](uint8_t i) const {
+    static const T none = T();
+    return i < N && p_[i] ? *p_[i] : none;
+  }
+
+ private:
+  T* p_[N] = {nullptr};
 };
 
 enum Svt15Level { SVT_OK = 0, SVT_WARN = 1, SVT_BAD = 2 };

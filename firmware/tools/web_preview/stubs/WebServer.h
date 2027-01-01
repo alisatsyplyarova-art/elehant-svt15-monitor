@@ -49,8 +49,18 @@ class WebServer {
   HTTPMethod method() const { return m_; }
   String uri() const { return uri_; }
   String arg(const char* n) const { auto i = args_.find(n); return i == args_.end() ? String("") : String(i->second); }
-  struct Client { IPAddress remoteIP() { return {"127.0.0.1"}; } };
-  Client client() { return {}; }
+  struct Client {
+    WebServer* s;
+    IPAddress remoteIP() { return {"127.0.0.1"}; }
+    bool connected() { return true; }
+    size_t write(const char* d, size_t n) {
+      if (s->done_) fprintf(stderr, "WEB: data after the end of %s\n", s->uri_.c_str());
+      s->raw(std::string(d, n));
+      return n;
+    }
+  };
+  Client client() { return {this}; }
+  String version() const { return "HTTP/1.1"; }
   void setContentLength(size_t n) { chunked_ = n == CONTENT_LENGTH_UNKNOWN; }
   void sendHeader(const char* k, const String& v) { extra_ += std::string(k) + ": " + v.c_str() + "\r\n"; }
   void send(int code, const char* type, const String& body) {
