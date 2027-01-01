@@ -147,7 +147,7 @@ class HistoryManager {
       if (m.twoTariff && m.hasT2) snprintf(t2, sizeof(t2), "%.*f", m.dec, m.t2);
       if (m.hasTemp) snprintf(tp, sizeof(tp), "%.1f", m.temp);
       // возраст последнего пакета, часов (999: записано из последних известных показаний)
-      uint32_t ageH = catchup ? 999UL : (uint32_t)((millis() - m.lastSeenMs) / 3600000UL);
+      uint32_t ageH = catchup ? 999UL : (uint32_t)(svt15AgeMs(m, millis()) / 3600000UL);
       if (ageH > 999) ageH = 999;
       snprintf(line, sizeof(line), "%s,%lu,%u,%s,%s,%s,%u,%d,%lu,%s\n", date, (unsigned long)m.id, m.type,
                t1, t2, tp, m.battery, m.rssi, (unsigned long)ageH, hhmm);

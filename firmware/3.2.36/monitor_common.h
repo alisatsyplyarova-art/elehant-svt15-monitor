@@ -38,6 +38,8 @@ struct MeterData {
   uint32_t rx = 0;             // принято пакетов
   uint32_t lost = 0;           // пропущено пакетов по счётчику последовательности
   uint32_t lastSeenMs = 0;     // millis() последнего пакета
+  uint8_t  mem = 0;            // восстановлено из памяти и ещё не принято: 1 T1, 2 T2, 4 не было ни одного пакета
+  uint32_t seenUtc = 0;        // когда получены сохранённые показания (UTC; 0: время не было установлено)
   // для отладки
   uint8_t  model = 0, version = 0, flags = 0;
   uint32_t rawOwn = 0, rawPaired = 0;
@@ -70,8 +72,15 @@ struct MenuView {
   MenuView() : n(0), sel(-1) { memset(title, 0, sizeof(title)); memset(line, 0, sizeof(line)); }
 };
 
+// Возраст последнего пакета. Пакет мог прийти чуть позже, чем взято время now: это возраст 0, а не 49 суток.
+static inline uint32_t svt15AgeMs(const MeterData& m, uint32_t now) {
+  uint32_t a = now - m.lastSeenMs;
+  return a > 0xFFFF0000UL ? 0 : a;
+}
+
 // Местное время и дата для экрана (valid = false: время не установлено)
 struct ClockInfo {
+  int16_t tzMin = 0;        // часовой пояс, известен и до установки времени
   bool valid = false;
   uint16_t year = 0;
   uint8_t mon = 0, day = 0, hour = 0, min = 0, sec = 0;
@@ -142,12 +151,13 @@ static inline int svt15Quality(const MeterData& m) {
   return (int)((uint64_t)m.rx * 100 / tot);
 }
 
-// Статус: NO DATA (72 ч) / LOW BAT (<=20%) / WEAK BLE (<=-85 dBm) / OK
+// Статус: NO DATA (72 ч) / MEMORY (показания из памяти) / LOW BAT (<=20%) / WEAK BLE (<=-85 dBm) / OK
 static inline const char* svt15Status(const MeterData& m, Svt15Level* lvl) {
-  uint32_t age = millis() - m.lastSeenMs;
+  uint32_t age = svt15AgeMs(m, millis());
   Svt15Level l = SVT_OK;
   const char* s = "OK";
   if (age > NO_DATA_MS)                { l = SVT_BAD;  s = "NO DATA"; }
+  else if (m.mem & 3)                  { l = SVT_WARN; s = "MEMORY"; }
   else if (m.battery <= LOW_BAT_PCT)   { l = SVT_BAD;  s = "LOW BAT"; }
   else if (m.rssi <= WEAK_BLE_DBM)     { l = SVT_WARN; s = "WEAK BLE"; }
   if (lvl) *lvl = l;
@@ -156,7 +166,7 @@ static inline const char* svt15Status(const MeterData& m, Svt15Level* lvl) {
 
 // Возраст последнего пакета: 5m / 3h / 4d
 static inline void svt15AgeStr(const MeterData& m, char* out, size_t n) {
-  uint32_t mins = (millis() - m.lastSeenMs) / 60000UL;
+  uint32_t mins = svt15AgeMs(m, millis()) / 60000UL;
   if (mins < 60)        snprintf(out, n, "%lum", (unsigned long)mins);
   else if (mins < 2880) snprintf(out, n, "%luh", (unsigned long)(mins / 60));
   else                  snprintf(out, n, "%lud", (unsigned long)(mins / 1440));

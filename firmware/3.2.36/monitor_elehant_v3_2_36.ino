@@ -1,4 +1,5 @@
 // Версия 3.2.36, изменения: новый цветной экран: общий и горячая крупно,
+// после включения сразу главный экран с последними сохранёнными показаниями,
 // окна тревоги, напоминания и информации (UP+DOWN коротко), русский текст, без мерцания.
 // Monitor Elehant (monitor_elehant): BLE-приём (пассивный) + таблица счётчиков + дисплей + Wi-Fi AP+STA + WEB + Serial0
 // Плата и дисплей выбираются ниже (BOARD_TYPE, DISPLAY_TYPE). Пины: monitor_boards.h, общие настройки: monitor_profile.h
@@ -169,6 +170,25 @@ bool pressed(uint8_t pin) {
   return false;
 }
 
+// Главный экран до запуска Bluetooth и Wi-Fi: показания из памяти, ждать первый пакет не нужно
+void firstScreen() {
+  WifiInfo wi;
+  wi.enabled = true;
+  strcpy(wi.state, "start");
+  display.setWifiInfo(wi);
+  ClockInfo ci;
+  clk.fillInfo(ci);
+  display.setClock(ci);
+  MeterData m;
+  if (meters.get(0, m)) {
+    display.setTariffLabels(store.customName(m.type, m.id, 1), store.customName(m.type, m.id, 2));
+    display.showMeter(m, 0, meters.count());
+  } else {
+    display.showSearching();
+  }
+  SVT_SERIAL.printf("First screen: %lu ms\n", (unsigned long)millis());
+}
+
 void setup() {
   SVT_SERIAL.begin(115200);
   pinMode(BTN_UP_PIN, BTN_UP_MODE);
@@ -192,16 +212,15 @@ void setup() {
 #if SVT_SELFTEST
   display.selfTest();
 #endif
-  display.showSplash();
   clk.begin();                          // часовой пояс и NTP из памяти
   meters.begin();                       // восстановить счётчики из памяти
   SVT_SERIAL.printf("Restored meters: %u\n", meters.count());
+  store.begin();                        // настройки и названия счётчиков
+  firstScreen();                        // сразу главный экран с последними сохранёнными показаниями
   history.begin(&clk, &meters);         // LittleFS и история
   alerts.begin(&meters, &clk);          // тревоги и напоминания
-  store.begin();                        // настройки счётчиков
   tg.begin(&meters, &alerts, &clk, &wifi, &store);
   heapNote("meters");
-  delay(1500);
 
 #if SVT_BLE_NIMBLE
   NimBLEDevice::init("");

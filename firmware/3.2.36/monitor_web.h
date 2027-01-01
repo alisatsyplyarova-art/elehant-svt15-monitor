@@ -78,7 +78,7 @@ static const char SVT_PAGE_MAIN_BODY[] = R"rawliteral(</head><body>
 </tr></thead><tbody></tbody></table></div>
 <script>
 const TN={1:'Газ',2:'Вода',4:'Тепло'};
-const ST={'OK':'Норма','LOW BAT':'Батарея','NO DATA':'Нет данных','WEAK BLE':'Слабый сигнал'};
+const ST={'OK':'Норма','LOW BAT':'Батарея','NO DATA':'Нет данных','MEMORY':'Из памяти','WEAK BLE':'Слабый сигнал'};
 function age(s){if(s<60)return s+' с';if(s<3600)return Math.floor(s/60)+' мин';if(s<86400)return Math.floor(s/3600)+' ч';return Math.floor(s/86400)+' д';}
 function vol(x,u){return x===null?'—':x+' '+u;}
 async function load(){
@@ -268,7 +268,7 @@ class Svt15Web {
                first ? "" : ",", m.type, (unsigned long)m.id, m.model,
                m.twoTariff ? "true" : "false", svt15Unit(m.type), t1, t2, total, tp,
                m.battery, m.fw, m.rssi,
-               (unsigned long)((millis() - m.lastSeenMs) / 1000UL), svt15Quality(m), st, (int)lvl);
+               (unsigned long)(svt15AgeMs(m, millis()) / 1000UL), svt15Quality(m), st, (int)lvl);
       server_.sendContent(buf);
       first = false;
     }
@@ -821,7 +821,7 @@ class Svt15Web {
                first ? "" : ",", (unsigned long)m.id, typeWord(m.type), n1.c_str(), n2.c_str(),
                m.twoTariff ? "true" : "false", svt15Unit(m.type), t1, t2, total, tp,
                (unsigned)m.battery, (int)m.rssi, q < 0 ? "null" : (String(q)).c_str(), st,
-               (unsigned long)((millis() - m.lastSeenMs) / 1000UL), fw);
+               (unsigned long)(svt15AgeMs(m, millis()) / 1000UL), fw);
       server_.sendContent(body);
       first = false;
     }

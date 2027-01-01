@@ -2,10 +2,13 @@
 // Ключ счётчика: тип + серийный номер. Обновляется из BLE-задачи, читается из loop().
 #pragma once
 #include <Preferences.h>
+#include <time.h>
 #include "monitor_common.h"
 
 #define MAX_METERS SVT_MAX_METERS
 #define SVT_SAVE_INTERVAL_MS   (15UL * 60UL * 1000UL)  // периодическое сохранение
+#define SVT_SAVE_VALUE_MS      (5UL * 60UL * 1000UL)   // то же, если изменились показания
+#define SVT_SAVE_VALUE_MAX     8                       // ...и счётчиков не больше (бережём флеш-память)
 #define SVT_SAVE_NEW_DELAY_MS  5000UL                  // пауза после появления нового счётчика
 #define SVT_TBL_VERSION        1
 
@@ -37,6 +40,9 @@ class MeterManager {
       StoredMeter buf[MAX_METERS];
       p.getBytes("tbl", buf, len);
       uint8_t n = len / sizeof(StoredMeter);
+      // время показаний лежит отдельно: таблицу понимают и прежние версии прошивки
+      uint32_t seen[MAX_METERS] = {0};
+      if (p.getBytesLength("seen") == n * sizeof(uint32_t)) p.getBytes("seen", seen, n * sizeof(uint32_t));
       for (uint8_t i = 0; i < n; i++) {
         MeterData m;
         const StoredMeter& s = buf[i];
@@ -45,7 +51,9 @@ class MeterManager {
         m.battery = s.battery; m.rssi = s.rssi; m.dec = s.dec;
         m.twoTariff = s.bits & 1; m.hasT1 = s.bits & 2; m.hasT2 = s.bits & 4; m.hasTemp = s.bits & 8;
         m.valid = true;
-        m.lastSeenMs = millis() - s.ageSec * 1000UL;   // время выключения не учитывается
+        m.lastSeenMs = millis() - (s.ageSec > 4290000UL ? 0 : s.ageSec) * 1000UL;   // время выключения не учитывается
+        m.mem = (m.hasT1 ? 1 : 0) | (m.hasT2 ? 2 : 0) | 4;
+        m.seenUtc = seen[i];
         meters_[i] = m;
       }
       count_ = n;
@@ -63,8 +71,10 @@ class MeterManager {
     }
     if (idx >= 0) {
       // пакет мог нести только один тариф: второй берём из таблицы
-      if (!m.hasT1) { m.t1 = meters_[idx].t1; m.hasT1 = meters_[idx].hasT1; }
-      if (!m.hasT2) { m.t2 = meters_[idx].t2; m.hasT2 = meters_[idx].hasT2; }
+      if (!m.hasT1) { m.t1 = meters_[idx].t1; m.hasT1 = meters_[idx].hasT1; m.mem |= meters_[idx].mem & 1; }
+      if (!m.hasT2) { m.t2 = meters_[idx].t2; m.hasT2 = meters_[idx].hasT2; m.mem |= meters_[idx].mem & 2; }
+      if (m.mem) m.seenUtc = meters_[idx].seenUtc;   // один из тарифов ещё из памяти
+      if (m.t1 != meters_[idx].t1 || m.t2 != meters_[idx].t2) valueDirty_ = true;
     } else if (count_ < MAX_METERS) {
       idx = count_++;
       newPending_ = true;
@@ -111,6 +121,8 @@ class MeterManager {
     uint32_t now = millis();
     if (newPending_ && now - lastSave_ > SVT_SAVE_NEW_DELAY_MS) {
       save();
+    } else if (valueDirty_ && count_ <= SVT_SAVE_VALUE_MAX && now - lastSave_ > SVT_SAVE_VALUE_MS) {
+      save();
     } else if (dirty_ && now - lastSave_ > SVT_SAVE_INTERVAL_MS) {
       save();
     }
@@ -118,9 +130,11 @@ class MeterManager {
 
   void save() {
     StoredMeter buf[MAX_METERS];
+    uint32_t seen[MAX_METERS];
     uint8_t n;
-    uint32_t now = millis();
+    time_t utc = time(nullptr);
     portENTER_CRITICAL(&svtMux);
+    uint32_t now = millis();             // внутри блокировки: новый пакет не окажется позже now
     n = count_;
     for (uint8_t i = 0; i < n; i++) {
       const MeterData& m = meters_[i];
@@ -128,11 +142,14 @@ class MeterManager {
       memset(&s, 0, sizeof(s));
       s.id = m.id; s.type = m.type; s.model = m.model; s.version = m.version;
       s.ageSec = (now - m.lastSeenMs) / 1000UL;
+      if (m.mem) seen[i] = m.seenUtc;    // показания из памяти сохраняют своё время
+      else seen[i] = utc > 1700000000L ? (uint32_t)(utc - s.ageSec) : 0;
       s.t1 = m.t1; s.t2 = m.t2; s.temp = m.temp; s.fw = m.fw;
       s.battery = m.battery; s.rssi = m.rssi; s.dec = m.dec;
       s.bits = (m.twoTariff ? 1 : 0) | (m.hasT1 ? 2 : 0) | (m.hasT2 ? 4 : 0) | (m.hasTemp ? 8 : 0);
     }
     dirty_ = false;
+    valueDirty_ = false;
     newPending_ = false;
     portEXIT_CRITICAL(&svtMux);
     lastSave_ = now;
@@ -141,6 +158,7 @@ class MeterManager {
     if (!p.begin("svt15", false)) return;
     p.putUShort("tver", SVT_TBL_VERSION);
     p.putBytes("tbl", buf, n * sizeof(StoredMeter));
+    p.putBytes("seen", seen, n * sizeof(uint32_t));
     p.end();
   }
 
@@ -148,6 +166,7 @@ class MeterManager {
   MeterData meters_[MAX_METERS];
   volatile uint8_t count_ = 0;
   volatile bool dirty_ = false;
+  volatile bool valueDirty_ = false;     // изменились сами показания
   volatile bool newPending_ = false;
   uint32_t lastSave_ = 0;
 };

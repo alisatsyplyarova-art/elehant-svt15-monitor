@@ -126,6 +126,11 @@ int main(int argc, char** argv) {
     d.showInfo(1, &m); dump(d, p + "info1.ppm");
     d.showInfo(2, &m); dump(d, p + "info2.ppm");
     d.showInfo(1, nullptr); dump(d, p + "info0.ppm");
+    MeterData rm = m; rm.mem = 7; rm.seenUtc = 1798750500; c.tzMin = 180;   // сразу после включения
+    ClockInfo nc; nc.tzMin = 180; d.setClock(nc);
+    WifiInfo bw; bw.enabled = true; strcpy(bw.state, "start"); d.setWifiInfo(bw);
+    d.showMeter(rm, 0, 3); dump(d, p + "boot.ppm");
+    d.setClock(c); d.setWifiInfo(w);
     g_ms += 4000; d.showMeter(m, 0, 3); dump(d, p + "number.ppm"); g_ms -= 4000;
     MenuView v;
     menu(v, "AP", {"SSID", "Password", "IP", "Reset AP", "Back"}, 1); d.showMenu(v); dump(d, p + "menu.ppm");

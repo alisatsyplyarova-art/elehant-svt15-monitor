@@ -58,6 +58,7 @@ class TimeManager {
   // Заполнить местное время и дату для экрана
   void fillInfo(ClockInfo& c) const {
     c = ClockInfo();
+    c.tzMin = (int16_t)tzMin_;
     if (!valid()) return;
     time_t l = local();
     struct tm t;

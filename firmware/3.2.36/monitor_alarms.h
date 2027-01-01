@@ -54,6 +54,7 @@ struct AlarmItem {
 
 #define SVT_ALERT_MAX 32
 #define SVT_WEAK_HOLD_MS 60000UL    // сколько должен держаться новый уровень сигнала
+#define SVT_BOOT_WAIT_MS 300000UL   // после включения не судить по показаниям из памяти
 #define SVT_ALERT_FULL_MS 30000UL   // сколько держать окно тревоги на весь экран
 
 class AlertManager {
@@ -264,16 +265,24 @@ class AlertManager {
     for (uint8_t i = 0; i < n; i++) {
       MeterData m;
       if (!meters_->get(i, m) || !m.valid) continue;
-      uint32_t ageMs = now - m.lastSeenMs;
+      uint32_t ageMs = svt15AgeMs(m, now);
+      uint32_t ndMs = (uint32_t)cfg.noDataH * 3600000UL;
+
+      // После включения показания из памяти: пока не пришёл пакет, заряд, температура и сигнал неизвестны.
+      // «Нет данных» тоже ждёт: сначала приёмнику нужно время услышать счётчик.
+      if (m.mem & 4) {
+        if (now > SVT_BOOT_WAIT_MS) upd(i, AL_NO_DATA, ageMs > ndMs, ageMs <= ndMs, now);
+        continue;
+      }
 
       upd(i, AL_LOW_BAT, m.battery <= cfg.lowBat, m.battery > cfg.lowBat + 3, now);
       upd(i, AL_HIGH_TEMP, m.hasTemp && m.temp >= cfg.highTemp, !m.hasTemp || m.temp < cfg.highTemp - 2, now);
 
-      uint32_t ndMs = (uint32_t)cfg.noDataH * 3600000UL;
       upd(i, AL_NO_DATA, ageMs > ndMs, ageMs <= ndMs, now);
 
       // нет расхода: суммарные показания не менялись заданное время (отсчёт от запуска платы)
-      if (m.hasT1 && (!m.twoTariff || m.hasT2)) {
+      bool live = !(m.mem & 3);         // оба показания свежие
+      if (live && m.hasT1 && (!m.twoTariff || m.hasT2)) {
         double tot = m.t1 + (m.twoTariff ? m.t2 : 0.0);
         FlowTrack& f = flow_[i];
         if (f.lastTotal < 0 || fabs(tot - f.lastTotal) > 1e-6) {
@@ -285,7 +294,7 @@ class AlertManager {
       }
 
       // суточный лимит: расход от первых показаний за сутки (нужно установленное время), только вода и газ
-      if (dayKey && (cfg.limit1 || cfg.limit2) && m.type != 4 && m.hasT1 && (!m.twoTariff || m.hasT2)) {
+      if (live && dayKey && (cfg.limit1 || cfg.limit2) && m.type != 4 && m.hasT1 && (!m.twoTariff || m.hasT2)) {
         DayTrack& d = day_[i];
         if (d.key != dayKey) {
           d.key = dayKey;
@@ -333,7 +342,10 @@ class AlertManager {
     if (n == 0 && reminderWindow(&mk)) {
       monthKey_ = mk;
       for (uint8_t i = 0; i < mc && n < SVT_ALERT_MAX; i++) {
-        if (remDone_[i] != mk) items_[n++] = AlarmItem{2, i, 0};
+        if (remDone_[i] == mk) continue;
+        MeterData m;                  // передавать нужно свежие показания: сразу после включения ждём пакет
+        if (now < SVT_BOOT_WAIT_MS && meters_->get(i, m) && (m.mem & 3)) continue;
+        items_[n++] = AlarmItem{2, i, 0};
       }
     }
     if (n > n_) openedMs_ = now;      // появилась новая тревога или напоминание: открыть окно
@@ -377,7 +389,7 @@ class AlertManager {
         snprintf(a.reasonL, sizeof(a.reasonL), "%.1fC>=%dC", m.temp, cfg.highTemp);
         break;
       case AL_NO_DATA: {
-        uint32_t h = (now - m.lastSeenMs) / 3600000UL;
+        uint32_t h = svt15AgeMs(m, now) / 3600000UL;
         snprintf(a.value, sizeof(a.value), "%lu ч", (unsigned long)h);
         snprintf(a.detail, sizeof(a.detail), "без данных, порог %u ч", cfg.noDataH);
         snprintf(a.titleS, sizeof(a.titleS), "DATA");

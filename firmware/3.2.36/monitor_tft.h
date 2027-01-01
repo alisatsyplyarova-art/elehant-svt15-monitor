@@ -3,6 +3,7 @@
 // Нужен DISPLAY_TYPE 2 (ST7735) или 3 (ST7789), задаётся в файле .ino
 // Компоновка считается от размера экрана: одна и та же для всех плат и поворотов.
 #pragma once
+#include <time.h>
 #include "monitor_common.h"
 #include "monitor_profile.h"
 // Буфер полосы по длинной стороне дисплея: подходит для любого поворота
@@ -176,7 +177,7 @@ class Svt15Tft {
 
   static const char* wifiState(const char* s) {
     static const char* const tr[][2] = {
-      {"wait", "подключение"}, {"no net", "сеть не найдена"}, {"bad pass", "неверный пароль"},
+      {"start", "запуск"}, {"wait", "подключение"}, {"no net", "сеть не найдена"}, {"bad pass", "неверный пароль"},
       {"refused", "отказ роутера"}, {"lost", "связь потеряна"}, {"fail", "ошибка"}};
     for (auto& t : tr) if (strcmp(s, t[0]) == 0) return t[1];
     return s[0] ? s : "подключение";
@@ -289,7 +290,7 @@ class Svt15Tft {
     const MeterData& m = *m_;
     const UiFont& f = font();
     int line = big_ ? 28 : 19, net = big_ ? 24 : 15, tiles = h_ - 2 * line - net;
-    bool old = now_ - m.lastSeenMs > NO_DATA_MS;
+    bool old = svt15AgeMs(m, now_) > NO_DATA_MS;
     if (!m.valid) {
       c_.textC(w_ / 2, h_ / 2, F_M, "Нет данных", C_BAD);
       return;
@@ -353,6 +354,12 @@ class Svt15Tft {
     const UiFont& f = font();
     int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 6, right = drawClock(w_ - pad_, y, h) - 5;
     char b[40];
+    if (m.mem & 3) {                            // свежего пакета после включения ещё не было
+      memText(b, sizeof(b), true);
+      if (x + uiWidth(f, b) > right) memText(b, sizeof(b), false);
+      c_.text(x, base, f, b, old ? C_BAD : C_WARN, right - x);
+      return;
+    }
     if ((now_ / 4000UL) % 2 == 1) {
       snprintf(b, sizeof(b), "%u/%u  №%lu", idx_ + 1, cnt_, (unsigned long)m.id);
       c_.text(x, base, f, b, C_DIM, right - x);
@@ -372,8 +379,18 @@ class Svt15Tft {
     if (x + uiWidth(f, b) <= right) c_.text(x, base, f, b, old ? C_BAD : C_DIM);
   }
 
+  // «Из памяти 31.12 23:55»: когда были приняты сохранённые показания
+  void memText(char* t, size_t n, bool full) const {
+    if (!m_->seenUtc) { snprintf(t, n, "Из памяти"); return; }
+    time_t l = (time_t)m_->seenUtc + clock_.tzMin * 60;
+    struct tm d;
+    gmtime_r(&l, &d);
+    int o = snprintf(t, n, "%s %02u.%02u", full ? "Из памяти" : "Память", d.tm_mday % 100u, (d.tm_mon + 1) % 100u);
+    if (full) snprintf(t + o, n - o, " %02u:%02u", d.tm_hour % 100u, d.tm_min % 100u);
+  }
+
   void ageText(char* t, size_t n) const {
-    uint32_t mins = (now_ - m_->lastSeenMs) / 60000UL;
+    uint32_t mins = svt15AgeMs(*m_, now_) / 60000UL;
     if (mins < 60)        snprintf(t, n, "%lu мин", (unsigned long)mins);
     else if (mins < 2880) snprintf(t, n, "%lu ч", (unsigned long)(mins / 60));
     else                  snprintf(t, n, "%lu д", (unsigned long)(mins / 1440));
@@ -528,7 +545,8 @@ class Svt15Tft {
       char t[16];
       ageText(t, sizeof(t));
       snprintf(b, sizeof(b), "%s назад", t);
-      infoRow(5, "Данные", b, now_ - m.lastSeenMs > NO_DATA_MS ? C_BAD : C_FG);
+      if (m.mem & 3) memText(b, sizeof(b), true);
+      infoRow(5, "Данные", b, svt15AgeMs(m, now_) > NO_DATA_MS ? C_BAD : C_FG);
       return;
     }
     infoRow(0, "Wi-Fi", wifi_.enabled ? wifi_.ssid : "выключен", C_FG);
