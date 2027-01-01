@@ -400,8 +400,8 @@ class Svt15Tft {
     }
   }
 
-  // Верхняя строка: заряд батареи счётчика слева и время справа видны всегда, между ними каждые
-  // 4 секунды сменяются сигнал с возрастом данных, номер счётчика и температура
+  // Верхняя строка: заряд батареи счётчика, температура и время видны всегда, между ними каждые
+  // 4 секунды сменяются сигнал с возрастом данных, номер счётчика и его место в списке
   void drawTop(int y, int h, bool old) {
     const MeterData& m = *m_;
     const UiFont& f = font();
@@ -416,30 +416,42 @@ class Svt15Tft {
       x = c_.text(x, base, f, b, m.battery <= LOW_BAT_PCT ? C_BAD : C_FG);
     }
     x += gap;
+    if (m.hasTemp) {                            // температура видна всегда
+      snprintf(b, sizeof(b), "%.1f°", m.temp);
+      x = c_.text(x, base, f, b, C_FG) + gap;
+    }
     if (m.mem & 3) {                            // свежего пакета после включения ещё не было
       if (phase % 2 == 0 || !m.seenUtc) snprintf(b, sizeof(b), "Из памяти");
       else memText(b, sizeof(b), "");
+      if (x + uiWidth(f, b) > right) {          // мало места: «память», дата, время
+        memText(b, sizeof(b), "");
+        char* sp = m.seenUtc ? strchr(b, ' ') : nullptr;
+        if (!sp || (phase % 3 == 0 && x + uiWidth(f, "память") <= right)) snprintf(b, sizeof(b), "память");
+        else if (phase % 3 != 2) *sp = 0;
+        else { char t[8]; snprintf(t, sizeof(t), "%.6s", sp + 1); snprintf(b, sizeof(b), "в %s", t); }
+      }
       c_.text(x, base, f, b, old ? C_BAD : C_WARN, right - x);
       return;
     }
-    if (phase % 3 == 1) {
+    char age[16];
+    ageText(age, sizeof(age));
+    int xa = x + (big_ ? 19 : 15) + gap;
+    bool both = xa + uiWidth(f, age) <= right;  // сигнал и возраст рядом; не помещаются: по очереди
+    bool showAge = false;
+    if (phase % 3 == 1) {                       // номер, если помещается
       snprintf(b, sizeof(b), "№%lu", (unsigned long)m.id);
-      c_.text(x, base, f, b, C_DIM, right - x);
-      return;
-    }
-    if (phase % 3 == 2 && (m.hasTemp || cnt_ > 1)) {
-      if (m.hasTemp) {
-        snprintf(b, sizeof(b), "%.1f°", m.temp);
-        x = c_.text(x, base, f, b, C_FG) + gap;
+      const char* t = x + uiWidth(f, b) <= right ? b : b + strlen("№");
+      if (x + uiWidth(f, t) <= right) { c_.text(x, base, f, t, C_DIM); return; }
+      showAge = true;
+    } else if (phase % 3 == 2) {
+      if (cnt_ > 1 && phase % 6 == 2) {
+        snprintf(b, sizeof(b), "%u/%u", idx_ + 1, cnt_);
+        if (x + uiWidth(f, b) <= right) { c_.text(x, base, f, b, C_DIM); return; }
       }
-      snprintf(b, sizeof(b), "%u/%u", idx_ + 1, cnt_);
-      if (cnt_ > 1 && x + uiWidth(f, b) <= right) c_.text(x, base, f, b, C_DIM);
-      return;
+      showAge = true;
     }
-    drawBars(x, base, svt15SignalBars(m.rssi));
-    x += (big_ ? 19 : 15) + gap;
-    ageText(b, sizeof(b));
-    if (x + uiWidth(f, b) <= right) c_.text(x, base, f, b, old ? C_BAD : C_DIM);
+    if (both || !showAge) drawBars(x, base, svt15SignalBars(m.rssi));
+    if (both || showAge) c_.text(both ? xa : x, base, f, age, old ? C_BAD : C_DIM, right - (both ? xa : x));
   }
 
   // Когда были приняты сохранённые показания: «31.12 23:55», перед датой может стоять слово
