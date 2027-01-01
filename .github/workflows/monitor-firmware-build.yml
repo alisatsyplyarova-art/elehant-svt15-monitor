@@ -53,7 +53,7 @@ jobs:
         run: |
           mkdir -p sketch/monitor_elehant_v3_2_36
           cp firmware/3.2.36/* sketch/monitor_elehant_v3_2_36/
-          arduino-cli compile --fqbn "${{ matrix.fqbn }}" \
+          arduino-cli compile --fqbn "${{ matrix.fqbn }}:PartitionScheme=min_spiffs" \
             --build-property "compiler.cpp.extra_flags=${{ matrix.flags }}" \
             --output-dir out sketch/monitor_elehant_v3_2_36
       - uses: actions/upload-artifact@v4

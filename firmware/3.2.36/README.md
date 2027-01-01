@@ -20,12 +20,12 @@
 1. Установите ядро esp32 версии 3.x и библиотеки: NimBLE-Arduino, Adafruit GFX Library, Adafruit ST7735 and ST7789 Library.
 2. Откройте папку под именем `monitor_elehant_v3_2_36` с этими файлами: Arduino IDE требует, чтобы имя папки совпадало с именем файла `.ino`.
 3. Выберите плату ESP32C3 Dev Module.
-4. **Оставьте тот же Partition Scheme, что и при прошлой прошивке, и Erase All Flash Before Sketch Upload: Disabled.** Иначе пропадут настройки, список счётчиков и история.
+4. **Оставьте тот же Partition Scheme, что и при прошлой прошивке, и Erase All Flash Before Sketch Upload: Disabled.** Иначе пропадёт история, а при полном стирании и настройки со списком счётчиков. Прошивка занимает около 1,74 МБ, поэтому схема Default 4MB (1,2 МБ под программу) не подходит. Для новой платы выберите Minimal SPIFFS (1,9 МБ).
 5. Загрузите скетч.
 
 ## Прошивка готовым файлом
 
-Подходит, если раньше использовалась схема Default 4MB with spiffs. Нужен файл `monitor_elehant_v3_2_36.ino.bin` из артефакта `esp32-c3-st7735` проверки Monitor firmware:
+Подходит для платы, на которой уже работает версия 3.2.34 или 3.2.35: таблица разделов, настройки и история остаются на месте. Нужен файл `monitor_elehant_v3_2_36.ino.bin` из артефакта `esp32-c3-st7735` проверки Monitor firmware:
 
 ```
 esptool --chip esp32c3 write_flash 0x10000 monitor_elehant_v3_2_36.ino.bin
