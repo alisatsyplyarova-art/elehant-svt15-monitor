@@ -97,10 +97,9 @@ class Svt15Tft {
   }
 
   // Окно информации: страница 1 счётчик (m = nullptr: счётчиков нет), 2 сеть и прибор
-  void showInfo(uint8_t page, const MeterData* m, const char* apIp) {
+  void showInfo(uint8_t page, const MeterData* m) {
     page_ = page;
     m_ = m;
-    apIp_ = apIp;
     scene_ = INFO;
     render();
   }
@@ -281,7 +280,7 @@ class Svt15Tft {
     if (alert_.show && alert_.full) { drawAlertWindow(); return; }
     const MeterData& m = *m_;
     const UiFont& f = font();
-    int line = big_ ? 30 : 21, tiles = h_ - 2 * line;
+    int line = big_ ? 28 : 19, net = big_ ? 24 : 15, tiles = h_ - 2 * line - net;
     bool old = now_ - m.lastSeenMs > NO_DATA_MS;
     if (!m.valid) {
       c_.textC(w_ / 2, h_ / 2, F_M, "Нет данных", C_BAD);
@@ -304,7 +303,8 @@ class Svt15Tft {
       drawTile(0, w_, tiles, lab1_[0] ? lab1_ : "Показания", v1, old ? C_STALE : typeColor(m.type), digitsFit(v1, w_ - 8, room));
     }
 
-    if (alert_.show) { drawAlertStrip(tiles, h_ - tiles); return; }
+    drawNetLine(h_ - net, net);
+    if (alert_.show) { drawAlertStrip(tiles, 2 * line); return; }
 
     c_.rect(0, tiles, w_, line, sb);
     int base = mid(tiles, line, f);
@@ -319,7 +319,24 @@ class Svt15Tft {
       snprintf(b, sizeof(b), "%s  №%lu", typeName(m.type), (unsigned long)m.id);
       c_.text(pad_, base, f, b, C_FG, w_ - 2 * pad_);
     }
-    drawFoot(h_ - line, line, old);
+    drawFoot(tiles + line, line, old);
+  }
+
+  // Сеть видна всегда: адрес и название; без домашней сети адрес точки доступа или причина отказа
+  void drawNetLine(int y, int h) {
+    const UiFont& f = font();
+    int base = mid(y, h, f) - 1, x = pad_, right = w_ - pad_;
+    if (wifi_.enabled && !wifi_.connected) {
+      char b[64];
+      snprintf(b, sizeof(b), "Wi-Fi: %s", wifiState(wifi_.state));
+      c_.text(x, base, f, b, C_WARN, right - x);
+      return;
+    }
+    x = c_.text(x, base, f, wifi_.connected ? wifi_.ip : wifi_.ap, C_FG) + 8;
+    const char* name = wifi_.connected ? wifi_.ssid : "точка доступа";
+    int w = uiWidth(f, name);
+    if (w <= right - x) c_.text(right - w, base, f, name, C_DIM);
+    else c_.text(x, base, f, name, C_DIM, right - x);
   }
 
   // Нижняя строка: состояние и номер счётчика сменяются каждые 4 секунды, время видно всегда
@@ -328,15 +345,9 @@ class Svt15Tft {
     const UiFont& f = font();
     int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 6, right = drawClock(w_ - pad_, y, h) - 5;
     char b[40];
-    bool noNet = wifi_.enabled && !wifi_.connected;
-    uint32_t part = (now_ / 4000UL) % (noNet ? 3 : 2);
-    if (part == 1) {
+    if ((now_ / 4000UL) % 2 == 1) {
       snprintf(b, sizeof(b), "%u/%u  №%lu", idx_ + 1, cnt_, (unsigned long)m.id);
       c_.text(x, base, f, b, C_DIM, right - x);
-      return;
-    }
-    if (part == 2) {
-      c_.text(x, base, f, "Нет связи Wi-Fi", C_WARN, right - x);
       return;
     }
     if (m.hasTemp) {
@@ -518,7 +529,7 @@ class Svt15Tft {
     else infoRow(1, "Связь", wifiState(wifi_.state), C_WARN);
     if (wifi_.connected) snprintf(b, sizeof(b), "%d дБм", wifi_.rssi); else snprintf(b, sizeof(b), "—");
     infoRow(2, "Сигнал Wi-Fi", b, wifi_.connected ? level(wifi_.rssi) : C_FG);
-    infoRow(3, "Точка доступа", apIp_, C_FG);
+    infoRow(3, "Точка доступа", wifi_.ap, C_FG);
     if (clock_.valid) snprintf(b, sizeof(b), "%02u.%02u.%04u", clock_.day, clock_.mon, clock_.year);
     else snprintf(b, sizeof(b), "не установлена");
     infoRow(4, "Дата", b, clock_.valid ? C_FG : C_WARN);
@@ -577,7 +588,6 @@ class Svt15Tft {
   const MeterData* m_ = nullptr;             // действительны только во время render()
   const MenuView* menu_ = nullptr;
   Scene scene_ = SPLASH;
-  const char* apIp_ = "";
   uint8_t idx_ = 0, cnt_ = 0, page_ = 1;
   char lab1_[24] = "", lab2_[24] = "";
   bool ready_ = false, big_ = false;

@@ -234,6 +234,7 @@ class WifiManager {
     strncpy(w.ssid, staSsid_.c_str(), sizeof(w.ssid) - 1);
     w.ssid[sizeof(w.ssid) - 1] = 0;
     w.ip[0] = 0;
+    snprintf(w.ap, sizeof(w.ap), "%s", apIp().c_str());
     w.rssi = 0;
     if (w.connected) {
       strncpy(w.ip, staIp().c_str(), sizeof(w.ip) - 1);

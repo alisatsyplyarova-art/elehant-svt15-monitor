@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     std::string p = out + "/" + std::to_string(s[0]) + "x" + std::to_string(s[1]) + "_";
     d.showSplash(); dump(d, p + "splash.ppm");
     ClockInfo c; c.valid = true; c.year = 2027; c.mon = 1; c.day = 1; c.hour = 14; c.min = 5;
-    WifiInfo w; w.enabled = w.connected = true; strcpy(w.ssid, "HomeWiFi"); strcpy(w.ip, "192.168.100.15");
+    WifiInfo w; w.enabled = w.connected = true; strcpy(w.ssid, "HomeWiFi"); strcpy(w.ip, "192.168.100.15"); strcpy(w.ap, "192.168.4.1");
     d.setClock(c); d.setWifiInfo(w);
     d.showSearching(); dump(d, p + "search.ppm");
     MeterData m; m.id = 12345678; m.valid = m.twoTariff = m.hasT1 = m.hasT2 = true;
@@ -77,13 +77,15 @@ int main(int argc, char** argv) {
     d.setTariffLabels("", ""); d.setWifiInfo(w);
     MeterData one = m; one.twoTariff = false; one.hasT2 = false; one.type = 1; one.hasTemp = false; one.t1 = 1523.07; one.dec = 2;
     one.lastSeenMs = g_ms;
+    WifiInfo off; strcpy(off.ap, "192.168.4.1"); d.setWifiInfo(off);
     d.showMeter(one, 0, 1); dump(d, p + "one.ppm");
+    strcpy(w.ssid, "Ochen dlinnoe imya seti"); d.setWifiInfo(w);
     one.type = 2; one.hasTemp = true; one.t1 = 84.512; one.dec = 3; d.showMeter(one, 0, 1); dump(d, p + "water.ppm");
     one.type = 4; one.t1 = 12.3456; one.dec = 4; d.showMeter(one, 0, 1); dump(d, p + "heat.ppm");
     m.rx = 96; m.lost = 4; w.rssi = -61; d.setWifiInfo(w);
-    d.showInfo(1, &m, "192.168.4.1"); dump(d, p + "info1.ppm");
-    d.showInfo(2, &m, "192.168.4.1"); dump(d, p + "info2.ppm");
-    d.showInfo(1, nullptr, "192.168.4.1"); dump(d, p + "info0.ppm");
+    d.showInfo(1, &m); dump(d, p + "info1.ppm");
+    d.showInfo(2, &m); dump(d, p + "info2.ppm");
+    d.showInfo(1, nullptr); dump(d, p + "info0.ppm");
     g_ms += 4000; d.showMeter(m, 0, 3); dump(d, p + "number.ppm"); g_ms -= 4000;
     MenuView v;
     menu(v, "AP", {"SSID", "Password", "IP", "Reset AP", "Back"}, 1); d.showMenu(v); dump(d, p + "menu.ppm");

@@ -51,6 +51,7 @@ struct WifiInfo {
   bool connected = false;
   char ssid[33] = "";
   char ip[16] = "";
+  char ap[16] = "";         // адрес платы в сети точки доступа
   int8_t rssi = 0;
   char state[10] = "";      // wait, no net, bad pass, refused, lost, fail
 };

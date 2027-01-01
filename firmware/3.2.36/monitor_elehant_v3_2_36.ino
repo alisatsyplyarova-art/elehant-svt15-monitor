@@ -297,7 +297,7 @@ void loop() {
 #if DISPLAY_TYPE != DISPLAY_LCD5110
     } else if (infoPage) {
       bool ok = cnt && meters.get(current, m);
-      display.showInfo(infoPage, ok ? &m : nullptr, wifi.apIp().c_str());
+      display.showInfo(infoPage, ok ? &m : nullptr);
 #endif
     } else if (cnt && meters.get(current, m)) {
       display.setTariffLabels(store.customName(m.type, m.id, 1), store.customName(m.type, m.id, 2));
