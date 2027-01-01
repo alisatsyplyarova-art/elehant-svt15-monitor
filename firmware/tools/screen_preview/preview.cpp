@@ -16,7 +16,7 @@
 #undef private
 #include <string>
 
-uint32_t g_ms = 400000000;
+uint32_t g_ms = 408000000;   // кратно 24 с: первый вид нижней строки
 int Adafruit_ST7789::W = 0, Adafruit_ST7789::H = 0;
 
 static void dump(Svt15Tft& d, const std::string& path) {
@@ -126,12 +126,14 @@ int main(int argc, char** argv) {
     d.showInfo(1, &m); dump(d, p + "info1.ppm");
     d.showInfo(2, &m); dump(d, p + "info2.ppm");
     d.showInfo(1, nullptr); dump(d, p + "info0.ppm");
-    MeterData rm = m; rm.mem = 7; rm.seenUtc = 1798750500; c.tzMin = 180;   // сразу после включения
+    MeterData rm = m; rm.battery = 100; rm.mem = 7; rm.seenUtc = 1798750500; c.tzMin = 180;   // сразу после включения
     ClockInfo nc; nc.tzMin = 180; d.setClock(nc);
     WifiInfo bw; bw.enabled = true; strcpy(bw.state, "start"); d.setWifiInfo(bw);
     d.showMeter(rm, 0, 3); dump(d, p + "boot.ppm");
+    g_ms += 4000; d.showMeter(rm, 0, 3); dump(d, p + "boot2.ppm"); g_ms -= 4000;
     d.setClock(c); d.setWifiInfo(w);
-    g_ms += 4000; d.showMeter(m, 0, 3); dump(d, p + "number.ppm"); g_ms -= 4000;
+    g_ms += 4000; m.battery = 100; d.showMeter(m, 0, 3); m.battery = 87; dump(d, p + "number.ppm"); g_ms -= 4000;
+    g_ms += 8000; d.showMeter(m, 0, 3); dump(d, p + "temp.ppm"); g_ms -= 8000;
     MenuView v;
     menu(v, "AP", {"SSID", "Password", "IP", "Reset AP", "Back"}, 1); d.showMenu(v); dump(d, p + "menu.ppm");
     menu(v, "CONFIRM", {"DATA WILL BE", "ERASED FOREVER", "No", "Yes"}, 2); d.showMenu(v); dump(d, p + "confirm.ppm");

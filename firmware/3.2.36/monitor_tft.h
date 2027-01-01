@@ -353,30 +353,41 @@ class Svt15Tft {
     else c_.text(x, base, f, name, col, right - x);
   }
 
-  // Нижняя строка: состояние и номер счётчика сменяются каждые 4 секунды, время видно всегда
+  // Нижняя строка: заряд батареи счётчика слева и время справа видны всегда, между ними каждые
+  // 4 секунды сменяются сигнал с возрастом данных, номер счётчика и температура
   void drawFoot(int y, int h, bool old) {
     const MeterData& m = *m_;
     const UiFont& f = font();
-    int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 6, right = drawClock(w_ - pad_, y, h) - 5;
+    int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 7, right = drawClock(w_ - pad_, y, h) - 5;
+    uint32_t phase = now_ / 4000UL;
     char b[40];
+    uint16_t bc = m.battery <= LOW_BAT_PCT ? C_BAD : C_OK;
+    drawBattery(x, base, m.battery, bc);
+    x += f.cap * 2 + (big_ ? 6 : 3);
+    if (w_ >= 150) {                            // на узком экране только значок
+      snprintf(b, sizeof(b), "%u%%", m.battery);
+      x = c_.text(x, base, f, b, m.battery <= LOW_BAT_PCT ? C_BAD : C_FG);
+    }
+    x += gap;
     if (m.mem & 3) {                            // свежего пакета после включения ещё не было
-      memText(b, sizeof(b), true);
-      if (x + uiWidth(f, b) > right) memText(b, sizeof(b), false);
+      if (phase % 2 == 0 || !m.seenUtc) snprintf(b, sizeof(b), "Из памяти");
+      else memText(b, sizeof(b), "");
       c_.text(x, base, f, b, old ? C_BAD : C_WARN, right - x);
       return;
     }
-    if ((now_ / 4000UL) % 2 == 1) {
-      snprintf(b, sizeof(b), "%u/%u  №%lu", idx_ + 1, cnt_, (unsigned long)m.id);
+    if (phase % 3 == 1) {
+      snprintf(b, sizeof(b), "№%lu", (unsigned long)m.id);
       c_.text(x, base, f, b, C_DIM, right - x);
       return;
     }
-    if (m.hasTemp) {
-      snprintf(b, sizeof(b), "%.1f°", m.temp);
-      x = c_.text(x, base, f, b, C_FG) + gap;
-    }
-    if (w_ >= 150) {                            // на узком экране только сигнал и возраст данных
-      drawBattery(x, base, m.battery, m.battery <= LOW_BAT_PCT ? C_BAD : C_DIM);
-      x += f.cap * 2 + gap;
+    if (phase % 3 == 2 && (m.hasTemp || cnt_ > 1)) {
+      if (m.hasTemp) {
+        snprintf(b, sizeof(b), "%.1f°", m.temp);
+        x = c_.text(x, base, f, b, C_FG) + gap;
+      }
+      snprintf(b, sizeof(b), "%u/%u", idx_ + 1, cnt_);
+      if (cnt_ > 1 && x + uiWidth(f, b) <= right) c_.text(x, base, f, b, C_DIM);
+      return;
     }
     drawBars(x, base, svt15SignalBars(m.rssi));
     x += (big_ ? 19 : 15) + gap;
@@ -384,14 +395,13 @@ class Svt15Tft {
     if (x + uiWidth(f, b) <= right) c_.text(x, base, f, b, old ? C_BAD : C_DIM);
   }
 
-  // «Из памяти 31.12 23:55»: когда были приняты сохранённые показания
-  void memText(char* t, size_t n, bool full) const {
+  // Когда были приняты сохранённые показания: «31.12 23:55», перед датой может стоять слово
+  void memText(char* t, size_t n, const char* word) const {
     if (!m_->seenUtc) { snprintf(t, n, "Из памяти"); return; }
     time_t l = (time_t)m_->seenUtc + clock_.tzMin * 60;
     struct tm d;
     gmtime_r(&l, &d);
-    int o = snprintf(t, n, "%s %02u.%02u", full ? "Из памяти" : "Память", d.tm_mday % 100u, (d.tm_mon + 1) % 100u);
-    if (full) snprintf(t + o, n - o, " %02u:%02u", d.tm_hour % 100u, d.tm_min % 100u);
+    snprintf(t, n, "%s%02u.%02u %02u:%02u", word, d.tm_mday % 100u, (d.tm_mon + 1) % 100u, d.tm_hour % 100u, d.tm_min % 100u);
   }
 
   void ageText(char* t, size_t n) const {
@@ -550,7 +560,7 @@ class Svt15Tft {
       char t[16];
       ageText(t, sizeof(t));
       snprintf(b, sizeof(b), "%s назад", t);
-      if (m.mem & 3) memText(b, sizeof(b), true);
+      if (m.mem & 3) memText(b, sizeof(b), "Память ");
       infoRow(5, "Данные", b, svt15AgeMs(m, now_) > NO_DATA_MS ? C_BAD : C_FG);
       return;
     }
@@ -609,7 +619,7 @@ class Svt15Tft {
     c_.text(pad_, mid(h_ - lineH_ - 1, lineH_, F_S), F_S, hint, C_DIM, w_ - 2 * pad_);
   }
 
-  static const uint8_t MAX_BANDS = 30;       // до 480 строк
+  static const uint8_t MAX_BANDS = 40;       // до 320 строк
   TftDriver tft_;
   UiCanvas c_;
   WifiInfo wifi_;
