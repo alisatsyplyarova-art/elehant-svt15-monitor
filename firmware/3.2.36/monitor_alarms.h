@@ -54,6 +54,7 @@ struct AlarmItem {
 
 #define SVT_ALERT_MAX 32
 #define SVT_WEAK_HOLD_MS 60000UL    // сколько должен держаться новый уровень сигнала
+#define SVT_WEAK_PACKETS 3          // и сколько пакетов подряд его подтверждают
 #define SVT_BOOT_WAIT_MS 300000UL   // после включения не судить по показаниям из памяти
 #define SVT_ALERT_FULL_MS 30000UL   // сколько держать окно тревоги на весь экран
 
@@ -309,12 +310,17 @@ class AlertManager {
         upd(i, AL_DAILY_LIMIT, false, true, now);
       }
 
-      // Сигнал скачет от пакета к пакету: тревога меняется, только если новый уровень держится минуту.
+      // Сигнал скачет от пакета к пакету: тревога меняется, только если новый уровень
+      // держится минуту и подтверждён тремя пакетами подряд (бывает один пакет в минуту и реже).
       // Иначе у порога окно тревоги открывалось бы и закрывалось снова и снова.
       bool on = st_[i][AL_WEAK_BLE].active;
       bool other = on ? m.rssi > cfg.weakDbm + 3 : m.rssi <= cfg.weakDbm;
-      if (!other || weakSince_[i] == 0) weakSince_[i] = now;
-      bool held = other && now - weakSince_[i] >= SVT_WEAK_HOLD_MS;
+      if (!other || weakSince_[i] == 0) { weakSince_[i] = now; weakCnt_[i] = 0; }
+      if (other && (weakCnt_[i] == 0 || weakSeen_[i] != m.lastSeenMs)) {
+        weakSeen_[i] = m.lastSeenMs;
+        if (weakCnt_[i] < 255) weakCnt_[i]++;
+      }
+      bool held = other && now - weakSince_[i] >= SVT_WEAK_HOLD_MS && weakCnt_[i] >= SVT_WEAK_PACKETS;
       upd(i, AL_WEAK_BLE, !on && held, on && held, now);
     }
   }
@@ -448,6 +454,8 @@ class AlertManager {
   uint8_t n_ = 0;
   uint8_t shown_ = 0;
   uint32_t weakSince_[MAX_METERS] = {0};   // с какого времени уровень сигнала по другую сторону порога
+  uint32_t weakSeen_[MAX_METERS] = {0};    // последний учтённый пакет
+  uint8_t weakCnt_[MAX_METERS] = {0};      // пакетов подряд с новым уровнем
   uint32_t lastEval_ = 0;
   uint32_t openedMs_ = 0;      // когда окно тревоги открылось
 };
