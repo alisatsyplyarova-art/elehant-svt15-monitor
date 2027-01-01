@@ -113,12 +113,21 @@ class Svt15Tft {
     render();
   }
 
+  // Ход обновления прошивки: проценты и пояснение
+  void showUpdate(int pct, const char* text) {
+    updPct_ = pct;
+    updText_ = text;
+    scene_ = UPDATE;
+    render();
+  }
+
+  void setUpdateCode(const char* code) { updCode_ = code; }   // код обновления для окна информации
   void setWifiInfo(const WifiInfo& w) { wifi_ = w; }
   void setAlert(const AlertInfo& a) { alert_ = a; }
   void setClock(const ClockInfo& c) { clock_ = c; }
 
  private:
-  enum Scene : uint8_t { SPLASH, SEARCH, METER, MENU, INFO };
+  enum Scene : uint8_t { SPLASH, SEARCH, METER, MENU, INFO, UPDATE };
 
   // ---------- вывод ----------
   void invalidate() { for (uint8_t i = 0; i < MAX_BANDS; i++) sent_[i] = false; }
@@ -136,6 +145,7 @@ class Svt15Tft {
         case METER:  drawMeter();  break;
         case MENU:   drawMenu();   break;
         case INFO:   drawInfo();   break;
+        case UPDATE: drawUpdate(); break;
       }
       uint32_t k = c_.hash();
       if (sent_[i] && hash_[i] == k) continue;
@@ -235,6 +245,17 @@ class Svt15Tft {
   void drawSplash() {
     c_.textC(w_ / 2, h_ / 2 - 4, title("Монитор Элехант"), "Монитор Элехант", C_FG);
     c_.textC(w_ / 2, h_ / 2 + 16, F_S, "версия " SVT15_LCD_VERSION, C_DIM);
+  }
+
+  void drawUpdate() {
+    c_.textC(w_ / 2, h_ / 2 - 30, title("Обновление"), "Обновление", C_FG);
+    char b[8];
+    snprintf(b, sizeof(b), "%d%%", updPct_);
+    c_.textC(w_ / 2, h_ / 2 - 2, F_M, b, C_FG);
+    int x = 3 * pad_, w = w_ - 2 * x, y = h_ / 2 + 10;
+    c_.rect(x, y, w, 10, C_OFF);
+    c_.rect(x, y, w * updPct_ / 100, 10, C_OK);
+    c_.textC(w_ / 2, y + 32, font(), updText_, C_WARN);
   }
 
   void drawSearch() {
@@ -591,7 +612,12 @@ class Svt15Tft {
     if (clock_.valid) snprintf(b, sizeof(b), "%02u.%02u.%04u", clock_.day, clock_.mon, clock_.year);
     else snprintf(b, sizeof(b), "не установлена");
     infoRow(4, "Дата", b, clock_.valid ? C_FG : C_WARN);
-    infoRow(5, "Прошивка", SVT15_LCD_VERSION, C_FG);
+    if (updCode_[0]) {
+      snprintf(b, sizeof(b), SVT15_LCD_VERSION "  код %s", updCode_);   // код для страницы /update
+      infoRow(5, "Версия", b, C_FG);
+    } else {
+      infoRow(5, "Прошивка", SVT15_LCD_VERSION, C_FG);
+    }
   }
 
   // Перевод строк сервисного меню; данные (SSID, пароль, адрес) не переводятся
@@ -637,6 +663,9 @@ class Svt15Tft {
     c_.text(pad_, mid(h_ - lineH_ - 1, lineH_, F_S), F_S, hint, C_DIM, w_ - 2 * pad_);
   }
 
+  int updPct_ = 0;
+  const char* updText_ = "";
+  const char* updCode_ = "";
   static const uint8_t MAX_BANDS = 40;       // до 320 строк
   TftDriver tft_;
   UiCanvas c_;

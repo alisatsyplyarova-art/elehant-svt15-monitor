@@ -101,6 +101,7 @@ load();setInterval(load,5000);
 class Svt15Web {
  public:
   Svt15Web() : server_(80) {}
+  WebServer& server() { return server_; }   // для страницы обновления (monitor_ota.h)
 
   void begin(MeterManager* meters, WifiManager* wifi, TimeManager* clk, HistoryManager* hist, AlertManager* al, MeterCfgStore* store, TelegramManager* tg) {
     store_ = store;

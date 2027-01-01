@@ -142,6 +142,8 @@ int main(int argc, char** argv) {
     d.setClock(c); d.setWifiInfo(w);
     g_ms += 4000; m.battery = 100; d.showMeter(m, 0, 3); m.battery = 87; dump(d, p + "number.ppm"); g_ms -= 4000;
     g_ms += 8000; d.showMeter(m, 0, 3); dump(d, p + "temp.ppm"); g_ms -= 8000;
+    d.setUpdateCode("482103"); d.showInfo(2, &m); dump(d, p + "info2.ppm");
+    d.showUpdate(45, "Не выключайте"); dump(d, p + "update.ppm");
     MenuView v;
     menu(v, "AP", {"SSID", "Password", "IP", "Reset AP", "Back"}, 1); d.showMenu(v); dump(d, p + "menu.ppm");
     menu(v, "CONFIRM", {"DATA WILL BE", "ERASED FOREVER", "No", "Yes"}, 2); d.showMenu(v); dump(d, p + "confirm.ppm");

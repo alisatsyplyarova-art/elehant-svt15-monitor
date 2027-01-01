@@ -174,7 +174,8 @@ class HistoryManager {
     return true;
   }
 
-  // Удалить записи с датой раньше cutoff (YYYY-MM-DD); потоково, без загрузки файла в память
+  // Удалить записи с датой раньше cutoff (YYYY-MM-DD); потоково, без загрузки файла в память.
+  // Копия не записалась целиком (мало места): прежний файл остаётся
   bool trimBefore(const char* cutoff) {
     if (!ok_ || !LittleFS.exists(SVT_HIST_FILE)) return true;
     File in = LittleFS.open(SVT_HIST_FILE, FILE_READ);
@@ -182,20 +183,30 @@ class HistoryManager {
     File out = LittleFS.open(SVT_HIST_TMP, FILE_WRITE);
     if (!out) { in.close(); return false; }
     char line[128];
-    while (in.available()) {
+    bool good = true;
+    size_t want = 0;
+    while (good && in.available()) {
       size_t n = in.readBytesUntil('\n', line, sizeof(line) - 2);
       if (n < 12) continue;
       line[n] = 0;
-      if (strncmp(line, cutoff, 10) >= 0) {
-        out.print(line);
-        out.print("\n");
-      }
+      if (strncmp(line, cutoff, 10) < 0) continue;
+      line[n++] = '\n';
+      good = out.write((const uint8_t*)line, n) == n;
+      want += n;
     }
     in.close();
     out.close();
-    LittleFS.remove(SVT_HIST_FILE);
-    LittleFS.rename(SVT_HIST_TMP, SVT_HIST_FILE);
-    return true;
+    if (good) {                                   // данные могли не поместиться при закрытии файла
+      File t = LittleFS.open(SVT_HIST_TMP, FILE_READ);
+      good = t && t.size() == want;
+      if (t) t.close();
+    }
+    if (good) good = LittleFS.rename(SVT_HIST_TMP, SVT_HIST_FILE);   // заменяет прежний файл за один шаг
+    if (!good) {
+      LittleFS.remove(SVT_HIST_TMP);
+      SVT_SERIAL.println("History: cleanup failed, file kept as is");
+    }
+    return good;
   }
 
   // Удалить всё старше срока хранения
@@ -204,6 +215,22 @@ class HistoryManager {
     char cutoff[11];
     TimeManager::fmtDate(clk_->local() - (time_t)days_ * 86400, cutoff);
     trimBefore(cutoff);
+    // Для очистки нужно место под копию, поэтому файл занимает не больше половины раздела:
+    // сверх этого удаляется самая старая четверть, даже если срок хранения не вышел
+    File f = LittleFS.open(SVT_HIST_FILE, FILE_READ);
+    if (!f) return;
+    size_t size = f.size();
+    char line[128];
+    size_t n = 0;
+    if (size > LittleFS.totalBytes() / 2 && f.seek(size / 4)) {
+      f.readBytesUntil('\n', line, sizeof(line) - 2);      // остаток неполной строки
+      n = f.readBytesUntil('\n', line, sizeof(line) - 2);
+    }
+    f.close();
+    if (n < 12) return;
+    line[10] = 0;
+    SVT_SERIAL.printf("History: partition is half full, records before %s removed\n", line);
+    trimBefore(line);
   }
 
   // Строки файла в диапазоне дат [from, to] и (если sn >= 0) только этого счётчика
