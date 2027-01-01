@@ -55,6 +55,7 @@ struct WifiInfo {
   char ip[16] = "";
   char ap[16] = "";         // адрес платы в сети точки доступа (пусто: выключена)
   char apName[33] = "";     // название сети точки доступа
+  char host[48] = "";       // веб-адрес целиком, например monitor.local (пусто: не показывать)
   int8_t rssi = 0;
   char state[10] = "";      // wait, no net, bad pass, refused, lost, fail
 };
