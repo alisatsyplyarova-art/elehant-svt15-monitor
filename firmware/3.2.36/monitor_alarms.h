@@ -65,7 +65,6 @@ class AlertManager {
   void begin(MeterManager* meters, TimeManager* clk) {
     meters_ = meters;
     clk_ = clk;
-    for (uint8_t i = 0; i < MAX_METERS; i++) flow_[i].lastTotal = -1;
     load();
   }
 
@@ -181,7 +180,7 @@ class AlertManager {
   }
 
   void ackAlarm(uint8_t meter, uint8_t type) {
-    if (meter < MAX_METERS && type < AL_COUNT && st_[meter][type].active) {
+    if (meter < meters_->count() && type < AL_COUNT && st_[meter][type].active) {
       st_[meter][type].acked = true;
       SVT_SERIAL.printf("ALARM: acknowledged type=%u meter=%u\n", type, meter);
       rebuild(millis());
@@ -189,7 +188,7 @@ class AlertManager {
   }
 
   void ackAllAlarms() {
-    for (uint8_t i = 0; i < MAX_METERS; i++)
+    for (uint8_t i = 0; i < meters_->count(); i++)
       for (uint8_t t = 0; t < AL_COUNT; t++)
         if (st_[i][t].active) st_[i][t].acked = true;
     rebuild(millis());
@@ -226,6 +225,11 @@ class AlertManager {
 
  private:
   struct FlowTrack { double lastTotal = -1; uint32_t lastChangeMs = 0; };
+  struct WeakTrack {
+    uint32_t since = 0;    // с какого времени уровень сигнала по другую сторону порога
+    uint32_t seen = 0;     // последний учтённый пакет
+    uint8_t cnt = 0;       // пакетов подряд с новым уровнем
+  };
   struct DayTrack { uint32_t key = 0; double b1 = 0, b2 = 0; };
 
   void upd(uint8_t i, uint8_t t, bool trig, bool rel, uint32_t now) {
@@ -315,12 +319,13 @@ class AlertManager {
       // Иначе у порога окно тревоги открывалось бы и закрывалось снова и снова.
       bool on = st_[i][AL_WEAK_BLE].active;
       bool other = on ? m.rssi > cfg.weakDbm + 3 : m.rssi <= cfg.weakDbm;
-      if (!other || weakSince_[i] == 0) { weakSince_[i] = now; weakCnt_[i] = 0; }
-      if (other && (weakCnt_[i] == 0 || weakSeen_[i] != m.lastSeenMs)) {
-        weakSeen_[i] = m.lastSeenMs;
-        if (weakCnt_[i] < 255) weakCnt_[i]++;
+      WeakTrack& w = weak_[i];
+      if (!other || w.since == 0) { w.since = now; w.cnt = 0; }
+      if (other && (w.cnt == 0 || w.seen != m.lastSeenMs)) {
+        w.seen = m.lastSeenMs;
+        if (w.cnt < 255) w.cnt++;
       }
-      bool held = other && now - weakSince_[i] >= SVT_WEAK_HOLD_MS && weakCnt_[i] >= SVT_WEAK_PACKETS;
+      bool held = other && now - w.since >= SVT_WEAK_HOLD_MS && w.cnt >= SVT_WEAK_PACKETS;
       upd(i, AL_WEAK_BLE, !on && held, on && held, now);
     }
   }
@@ -442,9 +447,10 @@ class AlertManager {
 
   MeterManager* meters_ = nullptr;
   TimeManager* clk_ = nullptr;
-  AlarmState st_[MAX_METERS][AL_COUNT];
-  FlowTrack flow_[MAX_METERS];
-  DayTrack day_[MAX_METERS];
+  PerMeter<std::array<AlarmState, AL_COUNT>, MAX_METERS> st_;
+  PerMeter<FlowTrack, MAX_METERS> flow_;
+  PerMeter<DayTrack, MAX_METERS> day_;
+  PerMeter<WeakTrack, MAX_METERS> weak_;
   uint32_t suppUntil_[AL_COUNT] = {0, 0, 0, 0, 0, 0};
   uint32_t remDone_[MAX_METERS] = {0};   // месяц (ГГГГММ), в котором напоминание закрыто
   uint32_t monthKey_ = 0;
@@ -453,9 +459,6 @@ class AlertManager {
   uint8_t nqHead_ = 0, nqTail_ = 0;
   uint8_t n_ = 0;
   uint8_t shown_ = 0;
-  uint32_t weakSince_[MAX_METERS] = {0};   // с какого времени уровень сигнала по другую сторону порога
-  uint32_t weakSeen_[MAX_METERS] = {0};    // последний учтённый пакет
-  uint8_t weakCnt_[MAX_METERS] = {0};      // пакетов подряд с новым уровнем
   uint32_t lastEval_ = 0;
   uint32_t openedMs_ = 0;      // когда окно тревоги открылось
 };
