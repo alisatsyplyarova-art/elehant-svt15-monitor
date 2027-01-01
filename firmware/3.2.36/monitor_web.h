@@ -186,6 +186,7 @@ class Svt15Web {
     route("/wifi", HTTP_ANY, [this]() { handleWifi(""); });
     route("/wifi/save", HTTP_POST, [this]() { handleWifiSave(); });
     route("/wifi/sta", HTTP_POST, [this]() { handleWifiSta(); });
+    route("/wifi/name", HTTP_POST, [this]() { handleWifiName(); });
     route("/api/scan", HTTP_ANY, [this]() { handleScan(); });
     route("/ping", HTTP_ANY, [this]() { server_.send(200, "text/plain; charset=utf-8", "OK"); });
     route("/alarms", HTTP_ANY, [this]() { handleAlarmsPage(""); });
@@ -463,6 +464,20 @@ class Svt15Web {
     put("<button type=\"submit\">Сохранить</button></form>"
         "<p class=\"mut\">Подходят только сети 2,4 ГГц.</p></div>");
 
+    // ---- имя в сети ----
+    String host = wifi_->hostName();
+    put("<div class=\"card\"><h2>Адрес прибора</h2><p>");
+    if (wifi_->mdnsOn()) {
+      put("<a href=\"http://"); put(host); put(".local/\">"); put(host); put(".local</a>");
+    } else put("Имя в сети не работает, открывайте прибор по IP.");
+    put("</p><form method=\"POST\" action=\"/wifi/name\"><label for=\"hn\">Дописать к имени</label>"
+        "<input id=\"hn\" name=\"part\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"Пусто: " SVT_MDNS_NAME ".local\" ");
+    putf("maxlength=\"%d\" value=\"", (int)SVT_MDNS_PART_MAX);
+    put(wifi_->hostPart());
+    put("\"><p class=\"mut\" id=\"hp\">Латинские буквы, цифры и дефис. Например, kuhnya: " SVT_MDNS_NAME "-kuhnya.local</p>"
+        "<button type=\"submit\">Сохранить</button></form>"
+        "<p class=\"mut\">Имя работает в домашней сети и в сети прибора. Если телефон его не находит, откройте прибор по IP.</p></div>");
+
     // ---- точка доступа ----
     put("<div class=\"card\"><h2>Сеть прибора</h2>");
     putKv("Состояние", wifi_->apOn() ? "включена" : "выключена");
@@ -510,6 +525,18 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     restartAp_ = true;
     restartAt_ = millis();
     handleWifi("Сохранено. Точка доступа перезапускается.");
+  }
+
+  void handleWifiName() {
+    String part = server_.arg("part");
+    if (!WifiManager::normHostPart(part)) {
+      handleWifi("Ошибка: в имени до 20 латинских букв, цифр и дефисов, дефис не в начале и не в конце. Имя не изменено.");
+      return;
+    }
+    bool ok = wifi_->saveHostPart(part);
+    String m = ok ? "Сохранено. Новый адрес: http://" : "Ошибка: имя сохранено, но не включилось. Открывайте прибор по IP.";
+    if (ok) { m += wifi_->hostName(); m += ".local"; }
+    handleWifi(m.c_str());
   }
 
   void handleWifiSta() {

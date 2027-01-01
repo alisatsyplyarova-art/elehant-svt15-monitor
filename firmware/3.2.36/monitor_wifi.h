@@ -3,6 +3,7 @@
 // AP выключается через 15 минут после подключения к домашней сети и включается снова, если она пропала
 #pragma once
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include "monitor_profile.h"
 #ifndef SVT_WDT_WIFI_MIN
@@ -17,6 +18,8 @@
 #ifndef SVT_AP_OFF_MIN
 #define SVT_AP_OFF_MIN 15                   // минут с домашней сетью до выключения AP (0: не выключать)
 #endif
+#define SVT_MDNS_NAME "monitor"              // адрес в сети: monitor.local или monitor-<часть>.local
+#define SVT_MDNS_PART_MAX 20                // длина своей части имени
 #define SVT_AP_BACK_MS 60000UL              // сколько ждать домашнюю сеть, прежде чем снова включить AP
 #define SVT_RETRY_HOLD_MS 600000UL          // сколько клиент AP может откладывать поиск домашней сети
 #define SVT_STA_ATTEMPT_MS 25000UL   // сколько ждать подключения к домашней сети в одной попытке
@@ -53,6 +56,8 @@ class WifiManager {
       staSsid_ = p.getString("sta_ssid", "");
       staPass_ = p.getString("sta_pass", "");
       staEnabled_ = p.getBool("sta_en", false);
+      hostPart_ = p.getString("mdns", "");
+      if (!normHostPart(hostPart_)) hostPart_ = "";
       p.end();
     } else {
       apSsid_ = SVT_AP_DEF_SSID;
@@ -80,6 +85,48 @@ class WifiManager {
     WiFi.mode(WIFI_AP_STA);   // AP и STA одновременно
     startAp();
     connectSta();
+    startMdns();
+  }
+
+  // ---------- имя в сети: monitor.local ----------
+  // Работает и в домашней сети, и в сети прибора. Если имя в сети уже занято, библиотека добавит к нему номер.
+  const String& hostPart() const { return hostPart_; }
+  bool mdnsOn() const { return mdnsOn_; }
+  String hostName() const {
+    String h = SVT_MDNS_NAME;
+    if (hostPart_.length()) { h += "-"; h += hostPart_; }
+    return h;
+  }
+
+  // Своя часть имени: строчные латинские буквы, цифры и дефис внутри. Пусто: просто monitor.
+  static bool normHostPart(String& t) {
+    String o;
+    t.trim();
+    if (t.length() > SVT_MDNS_PART_MAX) return false;
+    for (size_t i = 0; i < t.length(); i++) {
+      char c = t[i];
+      if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+      if (c == ' ' || c == '_') c = '-';
+      bool dash = c == '-';
+      if (!dash && !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return false;
+      if (dash && (i == 0 || i + 1 == t.length())) return false;
+      o += c;
+    }
+    t = o;
+    return true;
+  }
+
+  // Часть уже проверена normHostPart(). Остальные настройки Wi-Fi не трогаются, перезапуск не нужен.
+  bool saveHostPart(const String& part) {
+    hostPart_ = part;
+    Preferences p;
+    if (p.begin("svt15wifi", false)) {
+      if (part.length()) p.putString("mdns", part);
+      else p.remove("mdns");
+      p.end();
+    }
+    startMdns();
+    return mdnsOn_;
   }
 
   // Сброс AP к заводским и безопасный режим на этот запуск (вызывается из loop())
@@ -267,6 +314,15 @@ class WifiManager {
   }
 
  private:
+  // Повторный вызов begin() только меняет имя
+  void startMdns() {
+    String h = hostName();
+    bool ok = MDNS.begin(h.c_str());
+    if (ok && !mdnsOn_) MDNS.addService("http", "tcp", 80);
+    mdnsOn_ = ok;
+    SVT_SERIAL.printf("mDNS: %s%s\n", ok ? h.c_str() : "failed", ok ? ".local" : "");
+  }
+
   // Домашняя сеть работает 15 минут: AP больше не нужна. Сеть пропала или выключена: AP возвращается.
   void apPolicy() {
     uint32_t now = millis();
@@ -297,6 +353,8 @@ class WifiManager {
   uint32_t lostMs_ = 0;           // когда домашняя сеть пропала при выключенной AP (0: не пропадала)
   uint32_t apStartMs_ = 0;
   String apSsid_, apPass_;
+  String hostPart_;               // своя часть имени в сети (пусто: monitor.local)
+  bool mdnsOn_ = false;
   String staSsid_, staPass_;
   bool staEnabled_ = false;
   uint32_t lastStaOkMs_ = 0;      // последний момент, когда домашняя сеть была подключена (для сторожа)
