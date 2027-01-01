@@ -303,6 +303,8 @@ class WifiManager {
     w.ip[0] = 0;
     snprintf(w.ap, sizeof(w.ap), "%s", apOn_ ? apIp().c_str() : "");
     snprintf(w.apName, sizeof(w.apName), "%s", apOn_ ? apSsid_.c_str() : "");
+    w.host[0] = 0;                   // mDNS не запустился: экран показывает только IP
+    if (mdnsOn_) snprintf(w.host, sizeof(w.host), "%s.local", hostName().c_str());
     w.rssi = 0;
     if (w.connected) {
       strncpy(w.ip, staIp().c_str(), sizeof(w.ip) - 1);
