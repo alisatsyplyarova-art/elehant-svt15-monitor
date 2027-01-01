@@ -56,7 +56,9 @@ int main(int argc, char** argv) {
   if (!empty) {
     uint8_t n;
     meters.update(meter(2, 12345678, 123.45, 234.56, true, 87, -67, 42), &n);
-    meters.update(meter(2, 87654321, 48.207, 91.3, true, 12, -88, 260), &n);
+    MeterData mem = meter(2, 87654321, 48.207, 91.3, true, 12, -88, 260);
+    mem.mem = 3;                     // показания после включения: «Из памяти»
+    meters.update(mem, &n);
     meters.update(meter(1, 5550123, 1204.87, 0, false, 64, -79, 400000), &n);
     // История как на плате: запись каждые 2 часа и в 23:55, неделю назад трое суток плата была выключена
     static const double DAYUSE[12] = {0, 0, 0, 30, 24, 8, 6, 9, 8, 14, 34, 17};   // литры за два часа

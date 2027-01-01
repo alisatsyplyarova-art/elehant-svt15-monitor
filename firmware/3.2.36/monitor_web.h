@@ -45,7 +45,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .val{border-radius:10px;padding:9px 11px;color:#fff;background:var(--old);font-size:13px;min-width:0}
 .val b{display:block;font-size:clamp(20px,6.4vw,27px);line-height:1.25;font-variant-numeric:tabular-nums}
 .val small{font-size:13px;font-weight:400}
-.c0{background:var(--tot)}.c1{background:var(--hot)}.c2{background:var(--cold)}.old .val{background:var(--old)}
+.c0{background:var(--tot)}.c1{background:var(--hot)}.c2{background:var(--cold)}
 .line{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.two .line b{font-size:20px}
 .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px;margin-top:12px;font-size:15px}
 .bat{display:inline-block;position:relative;width:28px;height:14px;border:2px solid;border-radius:4px;padding:1px;margin-right:8px;vertical-align:-2px}.bat:after{content:"";position:absolute;right:-5px;top:2px;width:3px;height:6px;border-radius:0 2px 2px 0;background:currentColor}.bat i{display:block;height:100%;min-width:2px;border-radius:1px;background:currentColor}
@@ -82,6 +82,7 @@ button:active,.btn:active{opacity:.75}button[disabled]{opacity:.5}
 .rd{margin:12px 0 8px;min-height:72px}.rd b{font-size:20px;font-variant-numeric:tabular-nums}.rd div{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:14px}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 table{border-collapse:collapse;width:100%;font-size:15px}
+.kh,.kc,.kt{border-left:5px solid var(--gh)}.kc{border-left-color:var(--gc)}.kt{border-left-color:var(--gt)}
 #qr{width:200px;max-width:100%;background:#fff;padding:6px;margin:12px auto}
 @media(max-width:699px){
 #ht thead{display:none}#ht,#ht tbody{display:block}
@@ -89,7 +90,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}
 #ht td{grid-column:span 2}
 #ht td:nth-child(2){text-align:right;color:var(--mut);font-size:14px}
 #ht td:nth-child(3),#ht td:nth-child(4){font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
-#ht td:nth-child(4){text-align:right}#ht .no{visibility:hidden}
+#ht .kh,#ht .kc,#ht .kt{padding-left:9px}#ht .no{visibility:hidden}
 #ht td:nth-child(n+3):before{content:attr(data-l);display:block;font-size:12px;font-weight:400;color:var(--mut)}
 #ht td:nth-child(n+5){grid-column:span 1;font-size:13px}
 }
@@ -143,7 +144,7 @@ function val(c,name,x,m){const d=el('div','val '+c,name),b=el('b','',x===null?'�
  if(x!==null)b.append(el('small','',m.unit=='GJ'?' ГДж':' м³'));d.append(b);return d;}
 function bat(p){const d=el('b',p<=20?'l2':p<=40?'l1':'l0'),s=el('div','bat'),i=el('i');i.style.width=Math.min(100,p)+'%';s.append(i);d.append(s,p+' %');return d;}
 function card(m){
- const c=el('div','card'+(m.st=='NO DATA'||m.st=='MEMORY'?' old':'')),h=el('div','top'),n=el('div'),v=el('div','two'),f=el('div','facts'),w=m.type==2;
+ const c=el('div','card'),h=el('div','top'),n=el('div'),v=el('div','two'),f=el('div','facts'),w=m.type==2;
  n.append(el('b','',TN[m.type]||m.type),el('span','mut',' № '+m.sn));
  h.append(n,el('span','pill l'+m.lv,ST[m.st]||m.st));
  if(m.two)v.append(val('c0','Общий',m.total,m),val('c1',m.n1||(w?'Горячая':'Тариф 1'),m.t1,m),val('c2 line',m.n2||(w?'Холодная':'Тариф 2'),m.t2,m));
@@ -1422,6 +1423,7 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
 const $=i=>document.getElementById(i),TN={1:'Газ',2:'Вода',4:'Тепло'};
 const L=['','','Тариф 1','Тариф 2','Темп.','Батарея','Сигнал','Возраст'];
 let rows=[],pos=0,req=0;
+const NM={};[...$('sn').options].forEach(o=>{if(o.value)NM[o.value]=o.dataset;});   // названия тарифов по номеру счётчика
 function loc(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function setRange(days){const t=new Date(),f=new Date(t.getTime()-days*86400000);$('from').value=loc(f);$('to').value=loc(t);mark(days);}
 function mark(d){document.querySelectorAll('[data-d]').forEach(b=>{const on=b.dataset.d==d;b.className=on?'':'sec';b.setAttribute('aria-pressed',on);});}
@@ -1429,7 +1431,8 @@ function more(){
  const tb=document.querySelector('#ht tbody');
  rows.slice(pos,pos+100).forEach(l=>{const c=l.split(','),tr=tb.insertRow();
   [c[0].split('-').reverse().join('.')+' '+(c[9]||''),(TN[c[2]]||c[2])+' № '+c[1],c[3]||'—',c[4]||'—',c[5]?c[5]+' °C':'—',c[6]+' %',c[7]+' dBm',c[8]==='999'?'нет данных':(c[8]?c[8]+' ч':'—')]
-  .forEach((x,i)=>{const d=tr.insertCell();d.textContent=x;d.dataset.l=i==2&&!c[4]?'Показания':L[i];if(i==3&&!c[4])d.className='no';});});
+  .forEach((x,i)=>{const d=tr.insertCell();d.textContent=x;d.dataset.l=L[i];
+   if(i==2||i==3){const n=NM[c[1]]||{};d.dataset.l=i==3?n.b||L[3]:c[4]?n.a||L[2]:'Показания';d.className=i==3?(c[4]?'kc':'no'):(c[4]?'kh':'kt');}});});
  pos+=100;$('more').hidden=pos>=rows.length;
 }
 // ---- график: расход это разница соседних записей, сами записи на плате не меняются ----
