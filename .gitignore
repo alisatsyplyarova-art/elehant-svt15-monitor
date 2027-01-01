@@ -16,6 +16,11 @@ build/
 elehant_history.csv
 *.csv
 
+# Flash dumps (Wi-Fi password, Telegram token)
+backup*.bin
+settings_*.bin
+history_*.bin
+
 # Logs
 *.log
 
