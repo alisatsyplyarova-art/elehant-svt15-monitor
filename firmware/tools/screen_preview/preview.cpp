@@ -9,6 +9,8 @@
 #define DISPLAY_ST7735 2
 #define DISPLAY_ST7789 3
 #define DISPLAY_TYPE 3
+#define ST7789_W 240
+#define ST7789_H 320
 #define private public
 #include "monitor_tft.h"
 #undef private
@@ -33,6 +35,42 @@ static void menu(MenuView& v, const char* t, std::initializer_list<const char*> 
   snprintf(v.title, sizeof(v.title), "%s", t);
   for (auto s : l) snprintf(v.line[v.n++], sizeof(v.line[0]), "%s", s);
   v.sel = sel;
+}
+
+// Проверка на мерцание: 2 минуты работы с шагом 0,5 с, все переходы между экранами.
+// Экран ни разу не заливается целиком, точка пишется не больше одного раза за кадр и сразу
+// итоговым цветом, а без изменений не отправляется ничего.
+static void flickerTest(Svt15Tft& d, MeterData m) {
+  uint32_t start = g_ms;
+  int fills = d.tft_.fills;
+  size_t total = 0, maxFrame = 0, steady = 0, steadyN = 0;
+  AlertInfo a; a.kind = 1; a.type = 4; a.count = 2; strcpy(a.sn, "12345678"); strcpy(a.value, "520 л"); strcpy(a.detail, "лимит 500 л");
+  MenuView v; menu(v, "SERVICE", {"Wi-Fi", "AP", "Reset", "Exit"}, 0);
+  for (int i = 0; i < 240; i++, g_ms += 500) {
+    int sec = i / 2;
+    d.tft_.frame();
+    size_t before = d.tft_.pushed;
+    a.show = sec >= 30 && sec < 75;
+    a.full = sec < 60;
+    a.phase = i & 1;
+    a.pos = 1 + (sec / 3) % 2;
+    d.setAlert(a);
+    if (sec >= 80 && sec < 95) d.showInfo(sec < 88 ? 1 : 2, &m);
+    else if (sec >= 100 && sec < 110) { v.sel = (sec / 2) % 4; d.showMenu(v); }
+    else d.showMeter(m, sec >= 115 ? 1 : 0, 3);
+    size_t n = d.tft_.pushed - before;
+    total += n;
+    if (n > maxFrame) maxFrame = n;
+    if (sec >= 5 && sec < 30 && sec % 4) { steady += n; steadyN++; }
+    for (uint8_t w : d.tft_.writes) if (w > 1) { fprintf(stderr, "точка записана дважды за кадр\n"); exit(1); }
+    // в окне тревоги между сменами (раз в 3 с) не меняется ничего
+    if (a.show && a.full && sec > 30 && i % 6 && n) { fprintf(stderr, "окно тревоги перерисовано без причины\n"); exit(1); }
+  }
+  if (d.tft_.fills != fills) { fprintf(stderr, "экран заливался целиком\n"); exit(1); }
+  size_t all = (size_t)d.w_ * d.h_;
+  printf("%dx%d: мерцания нет; в среднем за кадр обновляется %zu%% экрана, в покое %zu%%, больше одного экрана: %s\n",
+         d.w_, d.h_, total * 100 / 240 / all, steady * 100 / steadyN / all, maxFrame > all ? "да" : "нет");
+  g_ms = start;
 }
 
 int main(int argc, char** argv) {
@@ -68,6 +106,8 @@ int main(int argc, char** argv) {
     a.full = true; a.type = 5; strcpy(a.value, "-92 дБм"); strcpy(a.detail, "порог -85 дБм");
     d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "weak.ppm");
     a.kind = 2; a.count = 1; d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "reminder.ppm");
+    d.setAlert(AlertInfo());
+    flickerTest(d, m);
     d.setAlert(AlertInfo());
     MeterData big = m; big.t1 = 12345.6789; big.t2 = 98765.4321; big.dec = 4; big.battery = 12; big.rssi = -95; big.hasT2 = true;
     big.lastSeenMs = g_ms - 300000000;

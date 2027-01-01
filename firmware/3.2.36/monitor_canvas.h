@@ -1,9 +1,13 @@
 // Холст для цветного экрана: кадр рисуется полосами в ОЗУ, на дисплей уходят только изменившиеся полосы.
 // Поэтому нет мерцания, а памяти нужно немного: ширина экрана x UI_BAND_H x 2 байта.
+// Буфер статический: он занят с запуска, поэтому нехватка памяти во время работы на экран не влияет.
 #pragma once
 #include <Arduino.h>
 
 #define UI_BAND_H 16
+#ifndef UI_MAX_W
+  #define UI_MAX_W 320      // наибольшая ширина экрана, задаётся в monitor_tft.h
+#endif
 
 struct UiGlyph { uint16_t cp, off; uint8_t w, h; int8_t x, y; uint8_t adv; };
 struct UiFont  { const uint8_t* data; const UiGlyph* glyphs; uint16_t count; uint8_t cap; };   // cap: высота цифр
@@ -51,13 +55,10 @@ static inline int uiWidth(const UiFont& f, const char* s) {
 
 class UiCanvas {
  public:
-  ~UiCanvas() { free(buf_); }
-  // false: не хватило памяти
+  // false: экран шире буфера
   bool begin(int w, int h) {
     w_ = w; h_ = h;
-    free(buf_);
-    buf_ = (uint16_t*)malloc((size_t)w * UI_BAND_H * sizeof(uint16_t));
-    return buf_ != nullptr;
+    return w > 0 && w <= UI_MAX_W;
   }
   int w() const { return w_; }
   int h() const { return h_; }
@@ -154,6 +155,6 @@ class UiCanvas {
       }
   }
 
-  uint16_t* buf_ = nullptr;
+  uint16_t buf_[UI_MAX_W * UI_BAND_H];
   int w_ = 0, h_ = 0, top_ = 0, bottom_ = 0;
 };

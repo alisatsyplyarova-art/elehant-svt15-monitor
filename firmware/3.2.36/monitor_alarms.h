@@ -53,6 +53,7 @@ struct AlarmItem {
 };
 
 #define SVT_ALERT_MAX 32
+#define SVT_WEAK_HOLD_MS 60000UL    // сколько должен держаться новый уровень сигнала
 #define SVT_ALERT_FULL_MS 30000UL   // сколько держать окно тревоги на весь экран
 
 class AlertManager {
@@ -299,7 +300,13 @@ class AlertManager {
         upd(i, AL_DAILY_LIMIT, false, true, now);
       }
 
-      upd(i, AL_WEAK_BLE, m.rssi <= cfg.weakDbm, m.rssi > cfg.weakDbm + 3, now);
+      // Сигнал скачет от пакета к пакету: тревога меняется, только если новый уровень держится минуту.
+      // Иначе у порога окно тревоги открывалось бы и закрывалось снова и снова.
+      bool on = st_[i][AL_WEAK_BLE].active;
+      bool other = on ? m.rssi > cfg.weakDbm + 3 : m.rssi <= cfg.weakDbm;
+      if (!other || weakSince_[i] == 0) weakSince_[i] = now;
+      bool held = other && now - weakSince_[i] >= SVT_WEAK_HOLD_MS;
+      upd(i, AL_WEAK_BLE, !on && held, on && held, now);
     }
   }
 
@@ -428,6 +435,7 @@ class AlertManager {
   uint8_t nqHead_ = 0, nqTail_ = 0;
   uint8_t n_ = 0;
   uint8_t shown_ = 0;
+  uint32_t weakSince_[MAX_METERS] = {0};   // с какого времени уровень сигнала по другую сторону порога
   uint32_t lastEval_ = 0;
   uint32_t openedMs_ = 0;      // когда окно тревоги открылось
 };

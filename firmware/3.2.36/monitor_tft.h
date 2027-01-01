@@ -5,6 +5,14 @@
 #pragma once
 #include "monitor_common.h"
 #include "monitor_profile.h"
+// Буфер полосы по длинной стороне дисплея: подходит для любого поворота
+#if DISPLAY_TYPE == DISPLAY_ST7735
+  #define UI_MAX_W 160
+#elif ST7789_W > ST7789_H
+  #define UI_MAX_W ST7789_W
+#else
+  #define UI_MAX_W ST7789_H
+#endif
 #include "monitor_canvas.h"
 #include "monitor_fonts.h"
 #include <SPI.h>
@@ -65,7 +73,7 @@ class Svt15Tft {
     hdrH_ = big_ ? 30 : 18;
     lineH_ = big_ ? 22 : 15;
     invalidate();
-    SVT_SERIAL.printf("TFT %dx%d%s\n", w_, h_, ready_ ? "" : ", no memory for canvas");
+    SVT_SERIAL.printf("TFT %dx%d%s\n", w_, h_, ready_ ? "" : ", display is wider than buffer");
   }
 
   // Самотест: красный, зелёный, синий
@@ -388,8 +396,7 @@ class Svt15Tft {
     int fh = big_ ? 32 : 20, hh = big_ ? 40 : 26, numB = h_ - fh - (big_ ? 9 : 6);
     char b[40];
     c_.rect(0, 0, w_, h_, bg);
-    // подсказка внизу мигает
-    c_.rect(0, h_ - fh, w_, fh, uiMix(C_BG, bg, alert_.phase ? 11 : 7));
+    c_.rect(0, h_ - fh, w_, fh, uiMix(C_BG, bg, 9));
 #if SVT_ACK_SINGLE_BUTTON
     const char* hint = rem ? "любая кнопка: передано" : "любая кнопка: принять";
 #else
@@ -461,7 +468,7 @@ class Svt15Tft {
     const UiFont& f = font();
     const UiFont& tf = big_ ? F_M : F_B;
     uint16_t bg = alert_.kind == 1 ? C_ALARM : C_REMND;
-    c_.rect(0, y, w_, h, alert_.phase ? bg : uiMix(C_BG, bg, 10));
+    c_.rect(0, y, w_, h, bg);
     int right = w_ - pad_, b1 = mid(y, h / 2, tf), b2 = mid(y + h / 2 - 1, h / 2, f);
     const char* title = alertTitle();
     bool showV = alert_.kind == 1 && uiWidth(tf, title) + 6 + uiWidth(tf, alert_.value) <= right - pad_;
