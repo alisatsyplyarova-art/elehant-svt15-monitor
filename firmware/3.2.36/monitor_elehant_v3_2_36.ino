@@ -140,6 +140,36 @@ class NimCallbacks : public NimBLEScanCallbacks {
   }
 };
 static NimCallbacks nimCallbacks;
+
+static bool bleOn = false;
+static uint32_t bleRetryMs = 0;
+
+static bool bleStart() {
+  if (bleOn) return true;
+  bleRetryMs = millis();
+  if (!NimBLEDevice::init("")) {
+    SVT_SERIAL.println("BLE: start failed, will retry");
+    return false;
+  }
+  NimBLEScan* s = NimBLEDevice::getScan();
+  s->setScanCallbacks(&nimCallbacks, false);  // повторы фильтруются, фильтр сбрасывается перезапуском скана
+  s->setActiveScan(false);                    // пассивное сканирование
+  s->setInterval(SVT_BLE_SCAN_INTERVAL_MS);
+  s->setWindow(SVT_BLE_SCAN_WINDOW_MS);
+  s->setMaxResults(0);                        // результаты в памяти не копить
+  s->start(0, false, true);                   // 0: сканировать до остановки (перезапуск раз в 5 с в loop())
+  bleOn = true;
+  return true;
+}
+
+// Для HTTPS (monitor_telegram.h): выключить Bluetooth и вернуть его память, затем включить снова
+static bool bleRadio(bool on) {
+  if (on) return bleStart();
+  if (!bleOn) return true;
+  NimBLEDevice::getScan()->stop();
+  bleOn = false;
+  return NimBLEDevice::deinit(true);
+}
 #else
 class MyCallbacks : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice device) {
@@ -229,14 +259,8 @@ void setup() {
   heapNote("meters");
 
 #if SVT_BLE_NIMBLE
-  NimBLEDevice::init("");
-  NimBLEScan* nimScan = NimBLEDevice::getScan();
-  nimScan->setScanCallbacks(&nimCallbacks, false);  // повторы фильтруются, фильтр сбрасывается перезапуском скана
-  nimScan->setActiveScan(false);                    // пассивное сканирование
-  nimScan->setInterval(SVT_BLE_SCAN_INTERVAL_MS);
-  nimScan->setWindow(SVT_BLE_SCAN_WINDOW_MS);
-  nimScan->setMaxResults(0);                        // результаты в памяти не копить
-  nimScan->start(0, false, true);                   // 0: сканировать до остановки (перезапуск раз в 5 с в loop())
+  bleStart();
+  svtRadio = bleRadio;
 #else
   BLEDevice::init("");
   scan = BLEDevice::getScan();
@@ -345,7 +369,9 @@ void loop() {
   // Перезапуск сканирования раз в 5 секунд: сбрасывает фильтр повторов (обновляются RSSI и возраст данных)
   // и очищает результаты, поэтому память под них не растёт
   static uint32_t lastScan = 0;
-  if (millis() - lastScan > 5000UL) {
+  if (!bleOn) {
+    if (millis() - bleRetryMs > 30000UL) bleStart();
+  } else if (millis() - lastScan > 5000UL) {
     lastScan = millis();
     NimBLEScan* s = NimBLEDevice::getScan();
     s->stop();
