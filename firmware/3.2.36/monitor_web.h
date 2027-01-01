@@ -769,7 +769,7 @@ b.onclick=async()=>{b.disabled=true;st.textContent='Поиск...';$('nets').rep
     put("</span></span></a><a href=\"/memory\"><span>Память<span class=\"mut\">");
     if (hist_->ok()) putf("История хранится %u дн.", (unsigned)hist_->days());
     else put("Недоступна");
-    put("</span></span></a><a href=\"/reset\"><span>Сброс настроек</span></a></div>");
+    put("</span></span></a><a href=\"/update\"><span>Обновление прошивки<span class=\"mut\">Версия " SVT15_LCD_VERSION "</span></span></a><a href=\"/reset\"><span>Сброс настроек</span></a></div>");
     pageFoot();
   }
 
@@ -1568,7 +1568,7 @@ setRange(7);show();
     putKv("Занято историей", b);
     snprintf(b, sizeof(b), "%u КБ", (unsigned)((tot - use) / 1024));
     putKv("Свободно", b);
-    if (pct >= 90) put("<p class=\"l2\"><b>Занято 90% и больше: удалите старые данные или уменьшите срок хранения.</b></p>");
+    put("<p class=\"mut\">Когда занята половина, самые старые записи удаляются сами.</p>");
     put("</div><form class=\"card\" method=\"POST\" action=\"/memory/days\">");
     putNum("days", "Хранить историю, дней (1-365)", 1, 365, hist_->days());
     put("<button type=\"submit\">Сохранить</button></form>"
