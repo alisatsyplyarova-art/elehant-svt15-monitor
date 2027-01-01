@@ -20,9 +20,19 @@
 #endif
 #define SVT_TG_Q 6                       // сообщений в очереди
 #define SVT_TG_MSG 420                   // байт на сообщение
-// Память для TLS: самый большой буфер около 17 КБ, всего соединение берёт примерно 40 КБ по частям
-#define SVT_TG_MIN_BLOCK 30000UL         // самый большой свободный блок
-#define SVT_TG_MIN_FREE  50000UL         // всего свободно
+// Память для TLS: измерено на ESP32-C3, соединение с Telegram берёт до 65 КБ. Без запаса плата может
+// перезапуститься, поэтому на время запроса (несколько секунд) Bluetooth выключается и отдаёт память.
+#define SVT_TG_MIN_BLOCK 35000UL         // самый большой свободный блок
+#define SVT_TG_MIN_FREE  74000UL         // всего свободно (после выключения Bluetooth)
+
+typedef bool (*SvtRadioFn)(bool on);     // false: выключить Bluetooth, true: включить снова
+static SvtRadioFn svtRadio = nullptr;
+
+// Bluetooth выключен, пока объект существует. Объявлять раньше клиента TLS: включается после его удаления.
+struct RadioPause {
+  RadioPause() { if (svtRadio) svtRadio(false); }
+  ~RadioPause() { if (svtRadio) svtRadio(true); }
+};
 
 struct TelegramSettings {
   bool enabled = false;                  // общее включение
@@ -128,6 +138,7 @@ class TelegramManager {
   bool checkToken(String& result) {
     if (!validToken(cfg.token)) { result = "токен не задан или неверного вида"; return false; }
     if (!wifi_->staConnected()) { result = "нет подключения к домашней сети"; return false; }
+    RadioPause pause;                  // на время запроса освобождает память Bluetooth
     if (lowMemory()) { result = "мало памяти, повторите позже"; return false; }
     WiFiClientSecure client;
 #if SVT_TG_INSECURE
@@ -172,6 +183,7 @@ class TelegramManager {
   bool detectChat(String& result) {
     if (!validToken(cfg.token)) { result = "сначала сохраните токен бота"; return false; }
     if (!wifi_->staConnected()) { result = "нет подключения к домашней сети"; return false; }
+    RadioPause pause;                  // на время запроса освобождает память Bluetooth
     if (lowMemory()) { result = "мало памяти, повторите позже"; return false; }
     WiFiClientSecure client;
 #if SVT_TG_INSECURE
@@ -396,11 +408,14 @@ class TelegramManager {
       nextTry_ = now + 15000UL;
       return;
     }
+    RadioPause pause;
     if (lowMemory()) {
       snprintf(status_, sizeof(status_), "low memory");
-      nextTry_ = now + 30000UL;
+      SVT_SERIAL.printf("TG: low memory, free %u, maxBlock %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+      nextTry_ = now + 300000UL;           // каждая попытка прерывает приём счётчиков, поэтому нечасто
       return;
     }
+    SVT_SERIAL.printf("TG: sending, free %u, maxBlock %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     if (post(q_[qh_])) {
       // Фиксируем дату расписания только после подтверждённой доставки.
       if (qScheduledMeter_[qh_] != 255 && qScheduledKey_[qh_] != 0) {
