@@ -7,7 +7,7 @@
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-TEXT = ("".join(map(chr, range(0x20, 0x7F))) + "°·³№—…≤≥Ёё"
+TEXT = ("".join(map(chr, range(0x20, 0x7F))) + "°·³№—…≤≥ЁёΣ"
         + "".join(map(chr, range(0x410, 0x450))))
 DIGITS = "0123456789.-"
 FONTS = [("F_S", 13, 500, TEXT), ("F_M", 18, 500, TEXT),

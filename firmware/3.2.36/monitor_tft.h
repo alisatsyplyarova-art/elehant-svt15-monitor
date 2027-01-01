@@ -238,12 +238,14 @@ class Svt15Tft {
   const char* unit() const { return m_->type == 4 ? "ГДж" : "м³"; }
 
   // Размещение показания в карточке: название слева в строке или сверху
+  // Знак суммы из шрифта, крупнее остальных подписей
+  const UiFont& labelFont(const char* label) const { return strcmp(label, "Σ") == 0 ? F_M : font(); }
   struct Place { bool stacked; int x, y, w, h, labelW; };
 
   Place place(int x, int y, int w, int h, const char* label, const char* v) const {
     const UiFont& f = font();
     int lx = x + (big_ ? 10 : 7), lw = w - (big_ ? 18 : 12);
-    int need = uiWidth(f, label), room = lw - uiWidth(F_D20, v) - uiWidth(f, unit()) - 9;
+    int need = uiWidth(labelFont(label), label), room = lw - uiWidth(F_D20, v) - uiWidth(f, unit()) - 9;
     Place p;
     p.stacked = h >= f.cap + F_D20.cap + 10 && (h >= 64 || need > room);
     if (p.stacked) {
@@ -288,7 +290,7 @@ class Svt15Tft {
       c_.round(k.x, k.y, k.w, k.h, big_ ? 6 : 4, C_CARD);
       c_.rect(k.x, k.y + 5, big_ ? 4 : 3, k.h - 10, k.col);
       int lx = k.x + (big_ ? 10 : 7);
-      if (p.labelW) c_.text(lx, p.stacked ? p.y - 3 : mid(k.y, k.h, uf), uf, k.label, C_DIM, p.labelW);
+      if (p.labelW) c_.text(lx, p.stacked ? p.y - 3 : mid(k.y, k.h, labelFont(k.label)), p.stacked ? uf : labelFont(k.label), k.label, C_DIM, p.labelW);
 
       // целая часть ярче дробной, единица измерения мелко
       int total = uiWidth(f, k.v), uw = uiWidth(uf, unit()) + 3;
@@ -323,11 +325,11 @@ class Svt15Tft {
     if (w_ >= 240 && row < 40) {               // широкий низкий экран: тарифы рядом, сумма под ними
       int sum = h / 3, top = h - sum - gap, cw = (w - gap) / 2;
       const Card k[] = {{x, y, cw, top, n1, v1, C_HOT}, {x + w - cw, y, cw, top, n2, v2, C_COLD},
-                        {x, y + top + gap, w, sum, "Всего", vt, C_FG}};
+                        {x, y + top + gap, w, sum, "Σ", vt, C_FG}};
       drawCards(k, 3);
     } else {
       const Card k[] = {{x, y, w, row, n1, v1, C_HOT}, {x, y + row + gap, w, row, n2, v2, C_COLD},
-                        {x, y + 2 * (row + gap), w, h - 2 * (row + gap), "Всего", vt, C_FG}};
+                        {x, y + 2 * (row + gap), w, h - 2 * (row + gap), "Σ", vt, C_FG}};
       drawCards(k, 3);
     }
   }
