@@ -13,6 +13,10 @@
   #ifndef CONFIG_IDF_TARGET_ESP32C3
     #error "Выбрана плата ESP32-C3 (BOARD_TYPE 1), а в Arduino IDE другая: Tools -> Board -> ESP32C3 Dev Module"
   #endif
+  #include "sdkconfig.h"
+  #ifdef CONFIG_ESPTOOLPY_FLASHMODE_QIO
+    #error "Выберите Tools -> Flash Mode -> DIO: с QIO плата неверно читает настройки и историю и может их стереть"
+  #endif
   #define BOARD_NAME "ESP32-C3"
   #define SVT_SERIAL Serial0          // UART0
 
