@@ -48,6 +48,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .c0{background:var(--tot)}.c1{background:var(--hot)}.c2{background:var(--cold)}.old .val{background:var(--old)}
 .line{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.two .line b{font-size:20px}
 .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px;margin-top:12px;font-size:15px}
+.bat{display:inline-block;position:relative;width:28px;height:14px;border:2px solid;border-radius:4px;padding:1px;margin-right:8px;vertical-align:-2px}.bat:after{content:"";position:absolute;right:-5px;top:2px;width:3px;height:6px;border-radius:0 2px 2px 0;background:currentColor}.bat i{display:block;height:100%;min-width:2px;border-radius:1px;background:currentColor}
 .facts span{display:block;font-size:12px;color:var(--mut)}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line)}.kv:last-child{border:0}.kv span{color:var(--mut)}.kv b{text-align:right;font-weight:600}
 .list{padding:0 14px}
@@ -140,13 +141,14 @@ function age(s){if(s<60)return s+' с';if(s<3600)return Math.floor(s/60)+' ми�
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
 function val(c,name,x,m){const d=el('div','val '+c,name),b=el('b','',x===null?'—':x.toFixed(m.dec));
  if(x!==null)b.append(el('small','',m.unit=='GJ'?' ГДж':' м³'));d.append(b);return d;}
+function bat(p){const d=el('b',p<=20?'l2':p<=40?'l1':'l0'),s=el('div','bat'),i=el('i');i.style.width=Math.min(100,p)+'%';s.append(i);d.append(s,p+' %');return d;}
 function card(m){
  const c=el('div','card'+(m.st=='NO DATA'||m.st=='MEMORY'?' old':'')),h=el('div','top'),n=el('div'),v=el('div','two'),f=el('div','facts'),w=m.type==2;
  n.append(el('b','',TN[m.type]||m.type),el('span','mut',' № '+m.sn));
  h.append(n,el('span','pill l'+m.lv,ST[m.st]||m.st));
  if(m.two)v.append(val('c0','Общий',m.total,m),val('c1',m.n1||(w?'Горячая':'Тариф 1'),m.t1,m),val('c2 line',m.n2||(w?'Холодная':'Тариф 2'),m.t2,m));
  else v.append(val('c0 line',m.n1||'Показания',m.t1,m));
- [['Батарея',m.bat+' %'],['Температура',m.temp===null?'—':m.temp+' °C'],['Получено',age(m.age)+' назад'],['Сигнал',m.rssi+' dBm'],['Качество',m.q<0?'—':m.q+' %']]
+ [['Батарея',bat(m.bat)],['Температура',m.temp===null?'—':m.temp+' °C'],['Получено',age(m.age)+' назад'],['Сигнал',m.rssi+' dBm'],['Качество',m.q<0?'—':m.q+' %']]
  .forEach(x=>{const d=el('div');d.append(el('span','',x[0]),x[1]);f.append(d);});
  c.append(h,v,f);return c;}
 async function load(){
