@@ -306,7 +306,7 @@ class Svt15Tft {
   void drawTile(int x, int y, int w, int h, const char* label, const char* v, uint16_t bg, int size) {
     const UiFont& lf = big_ ? F_M : F_S;
     c_.rect(x, y, w, h, bg);
-    int cx = x + w / 2, top = lf.cap + (big_ ? 14 : 8), fracH = F_M.cap + (big_ ? 14 : 9);
+    int cx = x + w / 2, top = lf.cap + (big_ ? 12 : 7), fracH = F_M.cap + (big_ ? 12 : 7);
     c_.textC(cx, y + top - 2, lf, label, C_FG, w - 6);
     char a[24], b[32];
     whole(v, a, sizeof(a));
@@ -316,12 +316,13 @@ class Svt15Tft {
     c_.textC(cx, y + h - (fracH - F_M.cap) / 2 - 1, F_M, b, uiMix(bg, C_FG, 13), w - 4);
   }
 
-  // Общий и горячая одного размера (их передают), холодная строкой под ними
+  // Общий и горячая одного размера (их передают), под ними холодная и строка с номером счётчика
   void drawMeter() {
     if (alert_.show && alert_.full) { drawAlertWindow(); return; }
     const MeterData& m = *m_;
     const UiFont& f = font();
-    int line = big_ ? 28 : 19, net = big_ ? 24 : 15, tiles = h_ - 2 * line - net;
+    int line = big_ ? 28 : 17, net = big_ ? 24 : 14, num = m.twoTariff ? net : 0;
+    int tiles = h_ - 2 * line - net - num;
     bool old = svt15AgeMs(m, now_) > NO_DATA_MS;
     if (!m.valid) {
       c_.textC(w_ / 2, h_ / 2, F_M, "Нет данных", C_BAD);
@@ -329,7 +330,7 @@ class Svt15Tft {
     }
     char v1[24], v2[24], vt[24], b[40];
     fmt(v1, sizeof(v1), m.hasT1, m.t1, m.dec);
-    int room = tiles - (big_ ? 2 * F_M.cap + 32 : F_S.cap + F_M.cap + 21);
+    int room = tiles - (big_ ? 2 * F_M.cap + 30 : F_S.cap + F_M.cap + 18);
     uint16_t sb = C_STRIP;
     if (m.twoTariff) {
       fmt(v2, sizeof(v2), m.hasT2, m.t2, m.dec);
@@ -347,6 +348,7 @@ class Svt15Tft {
     drawTop(0, line, old);
     drawNetLine(h_ - net, net);
     int low = line + tiles;                     // строка под показаниями: холодная, номер или тревога
+    if (num) drawNumber(low + line, num, C_BG, old);
     if (alert_.show) { drawAlertStrip(low, line); return; }
 
     c_.rect(0, low, w_, line, sb);
@@ -359,9 +361,25 @@ class Svt15Tft {
       c_.textR(w_ - pad_, mid(low, line, vf), vf, b, C_FG);
       c_.text(pad_, base, f, name, uiMix(sb, C_FG, 12), w_ - 2 * pad_ - uiWidth(vf, b) - 6);
     } else {
-      snprintf(b, sizeof(b), "%s  №%lu", typeName(m.type), (unsigned long)m.id);
-      c_.text(pad_, base, f, b, C_FG, w_ - 2 * pad_);
+      drawNumber(low, line, sb, old);
     }
+  }
+
+  // Номер счётчика виден всегда, справа возраст данных или время сохранённых показаний
+  void drawNumber(int y, int h, uint16_t bg, bool old) {
+    const MeterData& m = *m_;
+    const UiFont& f = font();
+    int base = mid(y, h, f), right = w_ - pad_;
+    char b[40], t[32];
+    c_.rect(0, y, w_, h, bg);
+    bool mem = m.mem & 3;                       // свежего пакета после включения ещё не было
+    if (mem) memText(t, sizeof(t), "");
+    else ageText(t, sizeof(t));
+    snprintf(b, sizeof(b), "%s  №%lu", typeName(m.type), (unsigned long)m.id);
+    const char* n = b;
+    if (pad_ + uiWidth(f, b) + 6 + uiWidth(f, t) > right) n = strstr(b, "№");
+    int x = c_.text(pad_, base, f, n, C_FG, right - pad_) + 6;
+    if (x + uiWidth(f, t) <= right) c_.textR(right, base, f, t, old ? C_BAD : (mem ? C_WARN : uiMix(bg, C_FG, 11)));
   }
 
   // Сеть видна всегда: адрес и название; без домашней сети адрес и название сети прибора
@@ -400,13 +418,12 @@ class Svt15Tft {
     }
   }
 
-  // Верхняя строка: заряд батареи счётчика, температура и время видны всегда, между ними каждые
-  // 4 секунды сменяются сигнал с возрастом данных, номер счётчика и его место в списке
+  // Верхняя строка, всё видно постоянно: заряд батареи счётчика, температура, сигнал (после включения
+  // слово «память», пока нет свежего пакета), место в списке, если счётчиков несколько, и время
   void drawTop(int y, int h, bool old) {
     const MeterData& m = *m_;
     const UiFont& f = font();
     int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 7, right = drawClock(w_ - pad_, y, h) - 5;
-    uint32_t phase = now_ / 4000UL;
     char b[40];
     uint16_t bc = m.battery <= LOW_BAT_PCT ? C_BAD : C_OK;
     drawBattery(x, base, m.battery, bc);
@@ -420,38 +437,14 @@ class Svt15Tft {
       snprintf(b, sizeof(b), "%.1f°", m.temp);
       x = c_.text(x, base, f, b, C_FG) + gap;
     }
-    if (m.mem & 3) {                            // свежего пакета после включения ещё не было
-      if (phase % 2 == 0 || !m.seenUtc) snprintf(b, sizeof(b), "Из памяти");
-      else memText(b, sizeof(b), "");
-      if (x + uiWidth(f, b) > right) {          // мало места: «память», дата, время
-        memText(b, sizeof(b), "");
-        char* sp = m.seenUtc ? strchr(b, ' ') : nullptr;
-        if (!sp || (phase % 3 == 0 && x + uiWidth(f, "память") <= right)) snprintf(b, sizeof(b), "память");
-        else if (phase % 3 != 2) *sp = 0;
-        else { char t[8]; snprintf(t, sizeof(t), "%.6s", sp + 1); snprintf(b, sizeof(b), "в %s", t); }
-      }
-      c_.text(x, base, f, b, old ? C_BAD : C_WARN, right - x);
+    if (m.mem & 3) {
+      if (x + uiWidth(f, "память") <= right) c_.text(x, base, f, "память", old ? C_BAD : C_WARN);
       return;
     }
-    char age[16];
-    ageText(age, sizeof(age));
-    int xa = x + (big_ ? 19 : 15) + gap;
-    bool both = xa + uiWidth(f, age) <= right;  // сигнал и возраст рядом; не помещаются: по очереди
-    bool showAge = false;
-    if (phase % 3 == 1) {                       // номер, если помещается
-      snprintf(b, sizeof(b), "№%lu", (unsigned long)m.id);
-      const char* t = x + uiWidth(f, b) <= right ? b : b + strlen("№");
-      if (x + uiWidth(f, t) <= right) { c_.text(x, base, f, t, C_DIM); return; }
-      showAge = true;
-    } else if (phase % 3 == 2) {
-      if (cnt_ > 1 && phase % 6 == 2) {
-        snprintf(b, sizeof(b), "%u/%u", idx_ + 1, cnt_);
-        if (x + uiWidth(f, b) <= right) { c_.text(x, base, f, b, C_DIM); return; }
-      }
-      showAge = true;
-    }
-    if (both || !showAge) drawBars(x, base, svt15SignalBars(m.rssi));
-    if (both || showAge) c_.text(both ? xa : x, base, f, age, old ? C_BAD : C_DIM, right - (both ? xa : x));
+    drawBars(x, base, svt15SignalBars(m.rssi));
+    x += (big_ ? 19 : 15) + (big_ ? gap : 3);
+    snprintf(b, sizeof(b), "%u/%u", idx_ + 1, cnt_);
+    if (cnt_ > 1 && x + uiWidth(f, b) <= right) c_.text(x, base, f, b, C_DIM);
   }
 
   // Когда были приняты сохранённые показания: «31.12 23:55», перед датой может стоять слово
