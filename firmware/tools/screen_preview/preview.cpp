@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     std::string p = out + "/" + std::to_string(s[0]) + "x" + std::to_string(s[1]) + "_";
     d.showSplash(); dump(d, p + "splash.ppm");
     ClockInfo c; c.valid = true; c.year = 2027; c.mon = 1; c.day = 1; c.hour = 14; c.min = 5;
-    WifiInfo w; w.enabled = w.connected = true; strcpy(w.ssid, "HomeWiFi"); strcpy(w.ip, "192.168.100.15"); strcpy(w.ap, "192.168.4.1");
+    WifiInfo w; w.enabled = w.connected = true; strcpy(w.ssid, "HomeWiFi"); strcpy(w.ip, "192.168.100.15"); strcpy(w.ap, "192.168.4.1"); strcpy(w.host, "monitor.local");
     d.setClock(c); d.setWifiInfo(w);
     d.showSearching(); dump(d, p + "search.ppm");
     MeterData m; m.id = 12345678; m.valid = m.twoTariff = m.hasT1 = m.hasT2 = true;
@@ -108,6 +108,13 @@ int main(int argc, char** argv) {
     d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "weak.ppm");
     a.kind = 2; a.count = 1; d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "reminder.ppm");
     d.setAlert(AlertInfo());
+    g_ms += 4000;                      // веб-адрес вместо IP: обычный, длинный и в сети прибора
+    d.showMeter(m, 0, 3); dump(d, p + "host.ppm");
+    WifiInfo lw = w; strcpy(lw.host, "schetchik-vody-na-dache-u-babushki.local"); d.setWifiInfo(lw);
+    d.showMeter(m, 0, 3); dump(d, p + "hostlong.ppm");
+    lw = w; lw.connected = false; strcpy(lw.apName, "Monitor-E"); d.setWifiInfo(lw);
+    d.showMeter(m, 0, 3); dump(d, p + "hostap.ppm");
+    d.setWifiInfo(w); g_ms -= 4000;
     flickerTest(d, m);
     d.setAlert(AlertInfo());
     MeterData big = m; big.t1 = 12345.6789; big.t2 = 98765.4321; big.dec = 4; big.battery = 12; big.rssi = -95; big.hasT2 = true;

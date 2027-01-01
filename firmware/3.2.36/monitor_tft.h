@@ -346,12 +346,29 @@ class Svt15Tft {
       c_.text(x, base, f, b, C_WARN, right - x);
       return;
     }
-    x = c_.text(x, base, f, wifi_.connected ? wifi_.ip : wifi_.ap, C_FG) + 8;
+    // адрес и веб-имя сменяются каждые 4 секунды
+    char host[sizeof(wifi_.host)];
+    bool web = wifi_.host[0] && (now_ / 4000UL) % 2 == 1;
+    if (web) fitHost(host, sizeof(host), right - x);
+    x = c_.text(x, base, f, web ? host : (wifi_.connected ? wifi_.ip : wifi_.ap), C_FG) + 8;
     const char* name = wifi_.connected ? wifi_.ssid : wifi_.apName;
     uint16_t col = ap ? C_WARN : C_DIM;
     int w = uiWidth(f, name);
     if (w <= right - x) c_.text(right - w, base, f, name, col);
-    else c_.text(x, base, f, name, col, right - x);
+    else if (right - x >= 4 * f.cap) c_.text(x, base, f, name, col, right - x);
+  }
+
+  // Веб-адрес по ширине: у длинного сокращается имя, а окончание .local остаётся
+  void fitHost(char* out, size_t n, int w) const {
+    const UiFont& f = font();
+    snprintf(out, n, "%s", wifi_.host);
+    if (uiWidth(f, out) <= w) return;
+    const char* dot = strrchr(wifi_.host, '.');
+    const char* tail = dot ? dot : "";
+    for (int k = (dot ? dot - wifi_.host : (int)strlen(wifi_.host)) - 1; k > 0; k--) {
+      snprintf(out, n, "%.*s..%s", k, wifi_.host, tail);
+      if (uiWidth(f, out) <= w) return;
+    }
   }
 
   // Верхняя строка: заряд батареи счётчика слева и время справа видны всегда, между ними каждые
