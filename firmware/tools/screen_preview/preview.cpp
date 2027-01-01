@@ -103,6 +103,7 @@ int main(int argc, char** argv) {
     a.twoTariff = a.hasT1 = a.hasT2 = true; a.t1 = m.t1; a.t2 = m.t2;
     d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "alarm.ppm");
     a.full = false; d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "strip.ppm");
+    g_ms += 4000; d.showMeter(m, 0, 3); dump(d, p + "strip2.ppm"); g_ms -= 4000;
     a.full = true; a.type = 5; strcpy(a.value, "-92 дБм"); strcpy(a.detail, "порог -85 дБм");
     d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "weak.ppm");
     a.kind = 2; a.count = 1; d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "reminder.ppm");

@@ -274,17 +274,17 @@ class Svt15Tft {
   }
 
   // Поле показания: название, крупная целая часть, под ней дробная и единица измерения
-  void drawTile(int x, int w, int h, const char* label, const char* v, uint16_t bg, int size) {
+  void drawTile(int x, int y, int w, int h, const char* label, const char* v, uint16_t bg, int size) {
     const UiFont& lf = big_ ? F_M : F_S;
-    c_.rect(x, 0, w, h, bg);
+    c_.rect(x, y, w, h, bg);
     int cx = x + w / 2, top = lf.cap + (big_ ? 14 : 8), fracH = F_M.cap + (big_ ? 14 : 9);
-    c_.textC(cx, top - 2, lf, label, C_FG, w - 6);
+    c_.textC(cx, y + top - 2, lf, label, C_FG, w - 6);
     char a[24], b[32];
     whole(v, a, sizeof(a));
     const char* dot = strchr(v, '.');
     snprintf(b, sizeof(b), "%s %s", dot ? dot : "", unit());
-    c_.textC(cx, mid(top, h - fracH - top, digits(size)), digits(size), a, C_FG, w);
-    c_.textC(cx, h - (fracH - F_M.cap) / 2 - 1, F_M, b, uiMix(bg, C_FG, 13), w - 4);
+    c_.textC(cx, mid(y + top, h - fracH - top, digits(size)), digits(size), a, C_FG, w);
+    c_.textC(cx, y + h - (fracH - F_M.cap) / 2 - 1, F_M, b, uiMix(bg, C_FG, 13), w - 4);
   }
 
   // Общий и горячая одного размера (их передают), холодная строкой под ними
@@ -308,30 +308,31 @@ class Svt15Tft {
       int half = w_ / 2;
       int s1 = digitsFit(vt, half - 6, room), s2 = digitsFit(v1, half - 6, room);
       int size = s1 > s2 ? s1 : s2;
-      drawTile(0, half, tiles, "Общий", vt, old ? C_STALE : C_TOTAL, size);
-      drawTile(half, w_ - half, tiles, lab1_[0] ? lab1_ : (m.type == 2 ? "Горячая" : "Тариф 1"), v1,
+      drawTile(0, line, half, tiles, "Общий", vt, old ? C_STALE : C_TOTAL, size);
+      drawTile(half, line, w_ - half, tiles, lab1_[0] ? lab1_ : (m.type == 2 ? "Горячая" : "Тариф 1"), v1,
                old ? uiMix(C_BG, C_STALE, 11) : C_HOT, size);
     } else {
-      drawTile(0, w_, tiles, lab1_[0] ? lab1_ : "Показания", v1, old ? C_STALE : typeColor(m.type), digitsFit(v1, w_ - 8, room));
+      drawTile(0, line, w_, tiles, lab1_[0] ? lab1_ : "Показания", v1, old ? C_STALE : typeColor(m.type), digitsFit(v1, w_ - 8, room));
     }
 
+    drawTop(0, line, old);
     drawNetLine(h_ - net, net);
-    if (alert_.show) { drawAlertStrip(tiles, 2 * line); return; }
+    int low = line + tiles;                     // строка под показаниями: холодная, номер или тревога
+    if (alert_.show) { drawAlertStrip(low, line); return; }
 
-    c_.rect(0, tiles, w_, line, sb);
-    int base = mid(tiles, line, f);
+    c_.rect(0, low, w_, line, sb);
+    int base = mid(low, line, f);
     if (m.twoTariff) {
       const UiFont& vf = big_ ? F_M : F_B;
       const char* name = lab2_[0] ? lab2_ : (m.type == 2 ? "Холодная" : "Тариф 2");
       snprintf(b, sizeof(b), "%s %s", v2, unit());
       if (uiWidth(f, name) + uiWidth(vf, b) + 6 > w_ - 2 * pad_) snprintf(b, sizeof(b), "%s", v2);
-      c_.textR(w_ - pad_, mid(tiles, line, vf), vf, b, C_FG);
+      c_.textR(w_ - pad_, mid(low, line, vf), vf, b, C_FG);
       c_.text(pad_, base, f, name, uiMix(sb, C_FG, 12), w_ - 2 * pad_ - uiWidth(vf, b) - 6);
     } else {
       snprintf(b, sizeof(b), "%s  №%lu", typeName(m.type), (unsigned long)m.id);
       c_.text(pad_, base, f, b, C_FG, w_ - 2 * pad_);
     }
-    drawFoot(tiles + line, line, old);
   }
 
   // Сеть видна всегда: адрес и название; без домашней сети адрес и название сети прибора
@@ -353,9 +354,9 @@ class Svt15Tft {
     else c_.text(x, base, f, name, col, right - x);
   }
 
-  // Нижняя строка: заряд батареи счётчика слева и время справа видны всегда, между ними каждые
+  // Верхняя строка: заряд батареи счётчика слева и время справа видны всегда, между ними каждые
   // 4 секунды сменяются сигнал с возрастом данных, номер счётчика и температура
-  void drawFoot(int y, int h, bool old) {
+  void drawTop(int y, int h, bool old) {
     const MeterData& m = *m_;
     const UiFont& f = font();
     int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 7, right = drawClock(w_ - pad_, y, h) - 5;
@@ -498,24 +499,24 @@ class Svt15Tft {
   // Полоса внизу, когда окно уже показано: показания остаются видны
   void drawAlertStrip(int y, int h) {
     const UiFont& f = font();
-    const UiFont& tf = big_ ? F_M : F_B;
     uint16_t bg = alert_.kind == 1 ? C_ALARM : C_REMND;
     c_.rect(0, y, w_, h, bg);
-    int right = w_ - pad_, b1 = mid(y, h / 2, tf), b2 = mid(y + h / 2 - 1, h / 2, f);
-    const char* title = alertTitle();
-    bool showV = alert_.kind == 1 && uiWidth(tf, title) + 6 + uiWidth(tf, alert_.value) <= right - pad_;
-    c_.text(pad_, b1, uiWidth(tf, title) <= right - pad_ ? tf : F_S, title, C_FG, right - pad_);
-    if (showV) c_.textR(right, b1, tf, alert_.value, C_FG);
-    char r[40];
-    if (alert_.count > 1) snprintf(r, sizeof(r), "№%s  %u/%u", alert_.sn, alert_.pos, alert_.count);
-    else snprintf(r, sizeof(r), "№%s", alert_.sn);
-    int e = c_.text(pad_, b2, f, r, C_FG, right - pad_);
+    int base = mid(y, h, f), right = w_ - pad_, e;
 #if SVT_ACK_SINGLE_BUTTON
-    const char* hint = "кнопка: ОК";
+    const char* tail = "кнопка: ОК";
 #else
-    const char* hint = "обе: ОК";
+    const char* tail = "обе: ОК";
 #endif
-    if (e + 6 + uiWidth(f, hint) <= right) c_.textR(right, b2, f, hint, C_FG);
+    if ((now_ / 4000UL) % 2 == 0) {             // название и значение, затем номер и подсказка
+      e = c_.text(pad_, base, f, alertTitle(), C_FG, right - pad_);
+      if (alert_.kind == 1) tail = alert_.value;
+    } else {
+      char r[40];
+      if (alert_.count > 1 && w_ >= 150) snprintf(r, sizeof(r), "№%s  %u/%u", alert_.sn, alert_.pos, alert_.count);
+      else snprintf(r, sizeof(r), "№%s", alert_.sn);
+      e = c_.text(pad_, base, f, r, C_FG, right - pad_);
+    }
+    if (e + 6 + uiWidth(f, tail) <= right) c_.textR(right, base, f, tail, C_FG);
   }
 
   // ---------- окно информации ----------
