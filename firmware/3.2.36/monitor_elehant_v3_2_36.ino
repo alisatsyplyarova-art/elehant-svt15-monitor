@@ -75,7 +75,6 @@
 #endif
 
 #include <esp_task_wdt.h>
-SET_LOOP_TASK_STACK_SIZE(12 * 1024);   // запас стека на HTTPS (Telegram) и страницы WEB
 
 Svt15Display display;
 MeterManager meters;

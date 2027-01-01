@@ -4,7 +4,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define UI_BAND_H 16
+#define UI_BAND_H 8
 #ifndef UI_MAX_W
   #define UI_MAX_W 320      // наибольшая ширина экрана, задаётся в monitor_tft.h
 #endif
