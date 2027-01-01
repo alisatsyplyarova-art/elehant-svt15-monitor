@@ -4,6 +4,7 @@
 #pragma once
 #include <LittleFS.h>
 #include <Preferences.h>
+#include <esp_partition.h>
 #include "monitor_common.h"
 #include "monitor_meters.h"
 #include "monitor_time.h"
@@ -20,7 +21,9 @@ class HistoryManager {
   void begin(TimeManager* clk, MeterManager* meters) {
     clk_ = clk;
     meters_ = meters;
-    ok_ = LittleFS.begin(true);          // true: отформатировать при первом запуске
+    ok_ = LittleFS.begin(false);
+    if (!ok_ && !hasFs()) ok_ = LittleFS.begin(true);   // форматировать только раздел без файловой системы
+    if (!ok_) SVT_SERIAL.println("History: mount failed, partition kept as is");
     Preferences p;
     if (p.begin("svt15hist", true)) {
       days_ = p.getUShort("days", SVT_HISTORY_DAYS);
@@ -32,6 +35,17 @@ class HistoryManager {
     if (days_ < 1 || days_ > 365) days_ = SVT_HISTORY_DAYS;
     if (ivlH_ < 1 || ivlH_ > 12) ivlH_ = 2;
     SVT_SERIAL.printf("History: LittleFS %s, keep %u days\n", ok_ ? "ok" : "FAILED", (unsigned)days_);
+  }
+
+  // Есть ли в разделе LittleFS: при сбое монтирования историю нельзя стирать. Ошибка чтения считается «есть».
+  static bool hasFs() {
+    const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
+    if (!p) return true;
+    for (uint32_t off = 0; off <= 4096; off += 4096) {
+      char b[16];
+      if (esp_partition_read(p, off, b, sizeof(b)) != ESP_OK || memcmp(b + 8, "littlefs", 8) == 0) return true;
+    }
+    return false;
   }
 
   bool ok() const { return ok_; }
