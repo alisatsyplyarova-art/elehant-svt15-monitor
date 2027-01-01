@@ -16,6 +16,7 @@
 #define INPUT_PULLUP 2
 #define LOW 0
 #define HIGH 1
+inline unsigned uxTaskGetStackHighWaterMark(void*) { return 4096; }
 uint32_t millis();
 inline void delay(uint32_t) {}
 inline void pinMode(int, int) {}
