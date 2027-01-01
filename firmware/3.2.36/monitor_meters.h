@@ -10,6 +10,7 @@
 #define SVT_SAVE_VALUE_MS      (5UL * 60UL * 1000UL)   // то же, если изменились показания
 #define SVT_SAVE_VALUE_MAX     8                       // ...и счётчиков не больше (бережём флеш-память)
 #define SVT_SAVE_NEW_DELAY_MS  5000UL                  // пауза после появления нового счётчика
+#define SVT_AGE_MAX_MS         (45UL * 86400000UL)     // millis() повторяется через 49 суток
 #define SVT_TBL_VERSION        1
 
 static portMUX_TYPE svtMux = portMUX_INITIALIZER_UNLOCKED;
@@ -119,6 +120,14 @@ class MeterManager {
   // Вызывать из loop(): запись в NVS редко и только при изменениях
   void loop() {
     uint32_t now = millis();
+    // millis() повторяется через 49 суток: возраст данных молчащего счётчика не должен начаться заново
+    if (now - lastAge_ > 3600000UL) {
+      lastAge_ = now;
+      portENTER_CRITICAL(&svtMux);
+      for (uint8_t i = 0; i < count_; i++)
+        if (svt15AgeMs(meters_[i], now) > SVT_AGE_MAX_MS) meters_[i].lastSeenMs = now - SVT_AGE_MAX_MS;
+      portEXIT_CRITICAL(&svtMux);
+    }
     if (newPending_ && now - lastSave_ > SVT_SAVE_NEW_DELAY_MS) {
       save();
     } else if (valueDirty_ && count_ <= SVT_SAVE_VALUE_MAX && now - lastSave_ > SVT_SAVE_VALUE_MS) {
@@ -169,4 +178,5 @@ class MeterManager {
   volatile bool valueDirty_ = false;     // изменились сами показания
   volatile bool newPending_ = false;
   uint32_t lastSave_ = 0;
+  uint32_t lastAge_ = 0;
 };

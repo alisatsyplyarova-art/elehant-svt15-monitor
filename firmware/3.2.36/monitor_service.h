@@ -83,7 +83,7 @@ class ServiceMenu {
       case S_TEXT: {
         static const char* const names[3] = {"SSID", "Password", "AP IP"};
         title(v, names[textKind_ < 3 ? textKind_ : 0]);
-        String s = textKind_ == 0 ? wifi_->apSsid() : (textKind_ == 1 ? wifi_->apPass() : wifi_->apIp());
+        String s = textKind_ == 0 ? wifi_->apSsid() : (textKind_ == 1 ? wifi_->apPass() : (wifi_->apOn() ? wifi_->apIp() : String("OFF")));
         int total = ((int)s.length() + 12) / 13;
         if (total < 1) total = 1;
         if (scroll_ >= total) scroll_ = total - 1;

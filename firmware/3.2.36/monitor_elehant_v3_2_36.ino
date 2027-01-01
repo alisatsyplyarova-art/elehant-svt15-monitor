@@ -38,9 +38,12 @@
 // ===================== НАСТРОЙКИ ПЛАТЫ =====================
 // Сторож Wi-Fi: если домашняя сеть настроена, но не подключается дольше этого времени (минут),
 // плата перезапускается. Точка доступа продолжает работать до перезапуска.
-// 0 — сторож выключен. Выставьте 0, если домашняя сеть у вас часто недоступна по другим причинам:
-// иначе плата будет перезапускаться каждые 30 минут.
-#define SVT_WDT_WIFI_MIN 30
+// 0 — сторож выключен: без домашней сети плата не перезапускается, а продолжает попытки подключения.
+#define SVT_WDT_WIFI_MIN 0
+// Точка доступа выключается через столько минут после подключения к домашней сети (0 — не выключать).
+#define SVT_AP_OFF_MIN 15
+// Сторож зависания: если программа остановилась на столько секунд, плата перезапускается.
+#define SVT_HANG_SEC 300
 // ===========================================================
 
 #include "monitor_profile.h"
@@ -70,6 +73,9 @@
   #include "monitor_tft.h"
   typedef Svt15Tft Svt15Display;
 #endif
+
+#include <esp_task_wdt.h>
+SET_LOOP_TASK_STACK_SIZE(12 * 1024);   // запас стека на HTTPS (Telegram) и страницы WEB
 
 Svt15Display display;
 MeterManager meters;
@@ -197,6 +203,7 @@ void setup() {
   SVT_SERIAL.println();
   SVT_SERIAL.println("monitor_elehant " SVT15_LCD_VERSION " start");
   SVT_SERIAL.println("Board: " BOARD_NAME);
+  SVT_SERIAL.printf("Reset reason: %d\n", (int)esp_reset_reason());   // 1 питание, 3 программа, 4 сбой, 5-7 сторож, 9 просадка питания
 #if SVT_BLE_NIMBLE
   SVT_SERIAL.println("BLE: NimBLE");
 #else
@@ -249,6 +256,10 @@ void setup() {
   SVT_SERIAL.printf("AP: SSID=%s IP=%s\n", wifi.apSsid().c_str(), wifi.apIp().c_str());
   if (wifi.staEnabled()) SVT_SERIAL.printf("STA: connecting to %s\n", wifi.staSsid().c_str());
   heapNote("web");
+  esp_task_wdt_config_t wd = {};
+  wd.timeout_ms = SVT_HANG_SEC * 1000UL;
+  wd.trigger_panic = true;
+  if (esp_task_wdt_reconfigure(&wd) == ESP_OK) enableLoopWDT();
 }
 
 void loop() {
@@ -364,8 +375,9 @@ void loop() {
   static uint32_t lastHeap = 0;
   if (millis() - lastHeap > (millis() < 60000UL ? 10000UL : 60000UL)) {
     lastHeap = millis();
-    SVT_SERIAL.printf("Heap: free=%u min=%u maxBlock=%u apClients=%d sta=%s\n", (unsigned)ESP.getFreeHeap(),
-                      (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), wifi.apClients(),
+    SVT_SERIAL.printf("Heap: free=%u min=%u maxBlock=%u stack=%u up=%lus apClients=%d sta=%s\n", (unsigned)ESP.getFreeHeap(),
+                      (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
+                      (unsigned)uxTaskGetStackHighWaterMark(nullptr), (unsigned long)(millis() / 1000UL), wifi.apClients(),
                       wifi.staConnected() ? "up" : "down");
   }
 }

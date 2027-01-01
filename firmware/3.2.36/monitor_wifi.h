@@ -1,16 +1,24 @@
 // Wi-Fi: точка доступа (AP) и домашний Wi-Fi (STA) одновременно.
-// Параметры хранятся в Preferences. Заводской AP: SSID Monitor-Elehant, пароль 88118811, IP 192.168.4.1
+// Параметры хранятся в Preferences. Заводской AP: SSID Monitor-E, пароль 11223344, IP 192.168.4.1
+// AP выключается через 15 минут после подключения к домашней сети и включается снова, если она пропала
 #pragma once
 #include <WiFi.h>
 #include <Preferences.h>
 #include "monitor_profile.h"
 #ifndef SVT_WDT_WIFI_MIN
-#define SVT_WDT_WIFI_MIN 30   // запасное значение, если модуль собирают без главного файла
+#define SVT_WDT_WIFI_MIN 0   // запасное значение, если модуль собирают без главного файла
 #endif
 #include "monitor_common.h"
 
-#define SVT_AP_DEF_SSID "Monitor-Elehant"
-#define SVT_AP_DEF_PASS "88118811"
+#define SVT_AP_DEF_SSID "Monitor-E"
+#define SVT_AP_DEF_PASS "11223344"
+#define SVT_AP_OLD_SSID "Monitor-Elehant"   // заводские значения до 3.2.36: заменяются новыми
+#define SVT_AP_OLD_PASS "88118811"
+#ifndef SVT_AP_OFF_MIN
+#define SVT_AP_OFF_MIN 15                   // минут с домашней сетью до выключения AP (0: не выключать)
+#endif
+#define SVT_AP_BACK_MS 60000UL              // сколько ждать домашнюю сеть, прежде чем снова включить AP
+#define SVT_RETRY_HOLD_MS 600000UL          // сколько клиент AP может откладывать поиск домашней сети
 #define SVT_STA_ATTEMPT_MS 25000UL   // сколько ждать подключения к домашней сети в одной попытке
 
 // Аварийное восстановление AP: UP+DOWN удерживаются при включении 5 секунд.
@@ -32,6 +40,11 @@ class WifiManager {
     Preferences p;
     if (p.begin("svt15wifi", false)) {
       if (resetAp) {
+        p.remove("ap_ssid");
+        p.remove("ap_pass");
+      }
+      // прежние заводские имя и пароль, сохранённые без изменений, заменить новыми; заданные пользователем не трогать
+      if (p.getString("ap_ssid", "") == SVT_AP_OLD_SSID && p.getString("ap_pass", SVT_AP_OLD_PASS) == SVT_AP_OLD_PASS) {
         p.remove("ap_ssid");
         p.remove("ap_pass");
       }
@@ -91,6 +104,9 @@ class WifiManager {
   // Применить сохранённые параметры AP
   void startAp() {
     WiFi.softAP(apSsid_.c_str(), apPass_.c_str(), 1, 0, SVT_AP_MAX_CLIENTS);
+    apOn_ = true;
+    apStartMs_ = millis();
+    lostMs_ = 0;
   }
 
   // Сохранить новые параметры AP (применяются отдельно через startAp())
@@ -129,6 +145,7 @@ class WifiManager {
 
   // Из loop(): печать событий в Serial0 и повтор подключения, если сеть пропала
   void loop() {
+    apPolicy();
     // Сторож Wi-Fi: домашняя сеть настроена, но не подключается дольше SVT_WDT_WIFI_MIN — перезапуск
     uint32_t nowW = millis();
     if (staEnabled_ && staSsid_.length() > 0 && staConnected()) lastStaOkMs_ = nowW;
@@ -163,6 +180,7 @@ class WifiManager {
     uint32_t now = millis();
     if (WiFi.status() == WL_CONNECTED) {
       if (trying_) { trying_ = false; fails_ = 0; }
+      nextTry_ = now;             // после потери связи первая попытка сразу, в том числе через месяцы работы
       return;
     }
     if (trying_) {
@@ -176,7 +194,8 @@ class WifiManager {
       }
     } else if ((int32_t)(now - nextTry_) >= 0) {
       // Поиск сети нарушает работу точки доступа: пока к ней кто-то подключён, автоповтор ждёт
-      if (apClients() > 0) {
+      // (но не дольше 10 минут, иначе телефон, оставшийся в сети прибора, не дал бы вернуться домой)
+      if (apClients() > 0 && now - nextTry_ < SVT_RETRY_HOLD_MS) {
         if (!waitNoted_) {
           waitNoted_ = true;
           SVT_SERIAL.println("STA: retry postponed while AP has clients");
@@ -190,7 +209,8 @@ class WifiManager {
 
   const String& apSsid() const { return apSsid_; }
   const String& apPass() const { return apPass_; }
-  String apIp() { return WiFi.softAPIP().toString(); }
+  bool apOn() const { return apOn_; }   // точка доступа включена
+  String apIp() { return apOn_ ? WiFi.softAPIP().toString() : String("выключена"); }
 
   const String& staSsid() const { return staSsid_; }
   const String& staPass() const { return staPass_; }
@@ -198,7 +218,7 @@ class WifiManager {
   bool staConnected() { return WiFi.status() == WL_CONNECTED; }
   String staIp() { return WiFi.localIP().toString(); }
   int staRssi() { return WiFi.RSSI(); }
-  int apClients() { return WiFi.softAPgetStationNum(); }   // подключено к точке доступа
+  int apClients() { return apOn_ ? WiFi.softAPgetStationNum() : 0; }   // подключено к точке доступа
 
   // Причина последнего отказа: короткая (для дисплея) и русская (для WEB)
   static const char* reasonShort(uint16_t r) {
@@ -234,7 +254,8 @@ class WifiManager {
     strncpy(w.ssid, staSsid_.c_str(), sizeof(w.ssid) - 1);
     w.ssid[sizeof(w.ssid) - 1] = 0;
     w.ip[0] = 0;
-    snprintf(w.ap, sizeof(w.ap), "%s", apIp().c_str());
+    snprintf(w.ap, sizeof(w.ap), "%s", apOn_ ? apIp().c_str() : "");
+    snprintf(w.apName, sizeof(w.apName), "%s", apOn_ ? apSsid_.c_str() : "");
     w.rssi = 0;
     if (w.connected) {
       strncpy(w.ip, staIp().c_str(), sizeof(w.ip) - 1);
@@ -246,6 +267,35 @@ class WifiManager {
   }
 
  private:
+  // Домашняя сеть работает 15 минут: AP больше не нужна. Сеть пропала или выключена: AP возвращается.
+  void apPolicy() {
+    uint32_t now = millis();
+    bool want = staEnabled_ && staSsid_.length() > 0;
+    if (want && staConnected()) {
+      lostMs_ = 0;
+      if (!homeOn_) { homeOn_ = true; homeMs_ = now; }
+      uint32_t hold = (uint32_t)SVT_AP_OFF_MIN * 60000UL;
+      if (SVT_AP_OFF_MIN > 0 && apOn_ && now - homeMs_ >= hold && now - apStartMs_ >= hold) {
+        WiFi.softAPdisconnect(true);
+        apOn_ = false;
+        SVT_SERIAL.println("AP: off, home Wi-Fi is connected");
+      }
+      return;
+    }
+    homeOn_ = false;
+    if (apOn_) return;
+    if (lostMs_ == 0) lostMs_ = now ? now : 1;
+    if (!want || now - lostMs_ >= SVT_AP_BACK_MS) {
+      startAp();
+      SVT_SERIAL.println("AP: on again, no home Wi-Fi");
+    }
+  }
+
+  bool apOn_ = false;
+  bool homeOn_ = false;
+  uint32_t homeMs_ = 0;           // с какого времени домашняя сеть подключена без перерыва
+  uint32_t lostMs_ = 0;           // когда домашняя сеть пропала при выключенной AP (0: не пропадала)
+  uint32_t apStartMs_ = 0;
   String apSsid_, apPass_;
   String staSsid_, staPass_;
   bool staEnabled_ = false;
@@ -260,7 +310,7 @@ class WifiManager {
   }
 
   void startAttempt() {
-    WiFi.mode(WIFI_AP_STA);
+    WiFi.mode(apOn_ ? WIFI_AP_STA : WIFI_STA);
     WiFi.setAutoReconnect(false);   // повторами управляем сами
     WiFi.disconnect(false);
     trying_ = false;

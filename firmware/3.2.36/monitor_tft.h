@@ -192,6 +192,9 @@ class Svt15Tft {
     uint16_t col = C_DIM;
     if (wifi_.enabled && wifi_.connected) {
       snprintf(b, sizeof(b), "%s  %s", wifi_.ip, wifi_.ssid);
+    } else if (wifi_.apName[0]) {
+      snprintf(b, sizeof(b), "%s  %s", wifi_.ap, wifi_.apName);
+      col = C_WARN;
     } else if (wifi_.enabled) {
       snprintf(b, sizeof(b), "Wi-Fi: %s", wifiState(wifi_.state));
       col = C_WARN;
@@ -331,21 +334,23 @@ class Svt15Tft {
     drawFoot(tiles + line, line, old);
   }
 
-  // Сеть видна всегда: адрес и название; без домашней сети адрес точки доступа или причина отказа
+  // Сеть видна всегда: адрес и название; без домашней сети адрес и название сети прибора
   void drawNetLine(int y, int h) {
     const UiFont& f = font();
     int base = mid(y, h, f) - 1, x = pad_, right = w_ - pad_;
-    if (wifi_.enabled && !wifi_.connected) {
+    bool ap = !wifi_.connected && wifi_.apName[0];   // дома сети нет: показать сеть прибора
+    if (!wifi_.connected && !ap) {
       char b[64];
       snprintf(b, sizeof(b), "Wi-Fi: %s", wifiState(wifi_.state));
       c_.text(x, base, f, b, C_WARN, right - x);
       return;
     }
     x = c_.text(x, base, f, wifi_.connected ? wifi_.ip : wifi_.ap, C_FG) + 8;
-    const char* name = wifi_.connected ? wifi_.ssid : "точка доступа";
+    const char* name = wifi_.connected ? wifi_.ssid : wifi_.apName;
+    uint16_t col = ap ? C_WARN : C_DIM;
     int w = uiWidth(f, name);
-    if (w <= right - x) c_.text(right - w, base, f, name, C_DIM);
-    else c_.text(x, base, f, name, C_DIM, right - x);
+    if (w <= right - x) c_.text(right - w, base, f, name, col);
+    else c_.text(x, base, f, name, col, right - x);
   }
 
   // Нижняя строка: состояние и номер счётчика сменяются каждые 4 секунды, время видно всегда
@@ -554,7 +559,7 @@ class Svt15Tft {
     else infoRow(1, "Связь", wifiState(wifi_.state), C_WARN);
     if (wifi_.connected) snprintf(b, sizeof(b), "%d дБм", wifi_.rssi); else snprintf(b, sizeof(b), "—");
     infoRow(2, "Сигнал Wi-Fi", b, wifi_.connected ? level(wifi_.rssi) : C_FG);
-    infoRow(3, "Точка доступа", wifi_.ap, C_FG);
+    infoRow(3, "Точка доступа", wifi_.ap[0] ? wifi_.ap : "выключена", C_FG);
     if (clock_.valid) snprintf(b, sizeof(b), "%02u.%02u.%04u", clock_.day, clock_.mon, clock_.year);
     else snprintf(b, sizeof(b), "не установлена");
     infoRow(4, "Дата", b, clock_.valid ? C_FG : C_WARN);

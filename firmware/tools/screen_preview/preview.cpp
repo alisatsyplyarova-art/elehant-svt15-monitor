@@ -111,13 +111,13 @@ int main(int argc, char** argv) {
     d.setAlert(AlertInfo());
     MeterData big = m; big.t1 = 12345.6789; big.t2 = 98765.4321; big.dec = 4; big.battery = 12; big.rssi = -95; big.hasT2 = true;
     big.lastSeenMs = g_ms - 300000000;
-    WifiInfo bad; bad.enabled = true; strcpy(bad.state, "bad pass");
+    WifiInfo bad; bad.enabled = true; strcpy(bad.state, "bad pass"); strcpy(bad.ap, "192.168.4.1"); strcpy(bad.apName, "Monitor-E");
     d.setWifiInfo(bad); d.setTariffLabels("Кухня ванна", "Холодная");
     d.showMeter(big, 11, 40); dump(d, p + "worst.ppm");
     d.setTariffLabels("", ""); d.setWifiInfo(w);
     MeterData one = m; one.twoTariff = false; one.hasT2 = false; one.type = 1; one.hasTemp = false; one.t1 = 1523.07; one.dec = 2;
     one.lastSeenMs = g_ms;
-    WifiInfo off; strcpy(off.ap, "192.168.4.1"); d.setWifiInfo(off);
+    WifiInfo off; strcpy(off.ap, "192.168.4.1"); strcpy(off.apName, "Monitor-E"); d.setWifiInfo(off);
     d.showMeter(one, 0, 1); dump(d, p + "one.ppm");
     strcpy(w.ssid, "Ochen dlinnoe imya seti"); d.setWifiInfo(w);
     one.type = 2; one.hasTemp = true; one.t1 = 84.512; one.dec = 3; d.showMeter(one, 0, 1); dump(d, p + "water.ppm");

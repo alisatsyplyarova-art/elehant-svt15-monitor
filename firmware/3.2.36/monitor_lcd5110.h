@@ -180,6 +180,7 @@ class Svt15Lcd {
     uint8_t ph = (uint8_t)((millis() / 3000UL) % 3);
     if (wifi_.enabled && ph != 0) {
       if (wifi_.connected) snprintf(wl, sizeof(wl), "%.14s", ph == 1 ? wifi_.ssid : wifi_.ip);
+      else if (wifi_.apName[0] && ph == 1) snprintf(wl, sizeof(wl), "%.14s", wifi_.apName);
       else snprintf(wl, sizeof(wl), "WiFi: %.8s", wifi_.state[0] ? wifi_.state : "wait");
       shown = wl;
     }

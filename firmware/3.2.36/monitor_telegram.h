@@ -178,7 +178,7 @@ class TelegramManager {
     HTTPClient http;
     String url = "https://api.telegram.org/bot";
     url += cfg.token;
-    url += "/getUpdates?limit=100";
+    url += "/getUpdates?offset=-10&limit=10";
     http.setConnectTimeout(5000);
     http.setTimeout(8000);
     if (!http.begin(client, url)) { result = "ошибка соединения"; return false; }
@@ -241,7 +241,7 @@ class TelegramManager {
       nowIdx_++;
     }
 
-    if (qn_ > 0 && now >= nextTry_) trySend(now);
+    if (qn_ > 0 && (int32_t)(now - nextTry_) >= 0) trySend(now);
   }
 
  private:

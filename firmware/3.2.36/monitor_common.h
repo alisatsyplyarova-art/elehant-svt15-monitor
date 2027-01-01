@@ -53,7 +53,8 @@ struct WifiInfo {
   bool connected = false;
   char ssid[33] = "";
   char ip[16] = "";
-  char ap[16] = "";         // адрес платы в сети точки доступа
+  char ap[16] = "";         // адрес платы в сети точки доступа (пусто: выключена)
+  char apName[33] = "";     // название сети точки доступа
   int8_t rssi = 0;
   char state[10] = "";      // wait, no net, bad pass, refused, lost, fail
 };
@@ -117,7 +118,8 @@ static inline bool svt15WifiLine(const WifiInfo& w, char* out, size_t n, uint8_t
     snprintf(out, n, "%.*s", (int)maxLen, src);
     if (lvl) *lvl = SVT_OK;
   } else {
-    snprintf(out, n, "WiFi: %s", w.state[0] ? w.state : "wait");
+    if (w.apName[0]) snprintf(out, n, "%.*s", (int)maxLen, w.apName);   // к этой сети можно подключиться
+    else snprintf(out, n, "WiFi: %s", w.state[0] ? w.state : "wait");
     if (lvl) *lvl = SVT_WARN;
   }
   if (strlen(out) > maxLen) out[maxLen] = 0;
