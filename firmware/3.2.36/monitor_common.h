@@ -82,7 +82,13 @@ struct AlertInfo {
   uint8_t kind = 0;          // 1 тревога, 2 напоминание
   uint8_t type = 0;          // тип тревоги (AlarmType), только для kind = 1
   bool phase = false;        // фаза мигания (меняется каждые 0,5 с)
+  bool full = false;         // показывать окно на весь экран (иначе полосу внизу)
   uint8_t pos = 0, count = 0;
+  char value[20] = "";       // значение для окна: число, пробел, единица (UTF-8)
+  char detail[48] = "";      // пояснение для окна: порог (UTF-8)
+  bool twoTariff = false, hasT1 = false, hasT2 = false;   // показания для напоминания
+  uint8_t meterType = 2;
+  double t1 = 0, t2 = 0;
   char sn[12] = "";
   char titleS[8] = "";       // название для LCD (до 5 символов)
   char reasonS[8] = "";      // причина для LCD (до 5 символов)

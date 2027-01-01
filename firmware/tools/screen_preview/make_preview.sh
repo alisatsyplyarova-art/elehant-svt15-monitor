@@ -10,12 +10,12 @@ python3 - "$out" <<'P'
 import glob, os, sys
 from PIL import Image
 out = sys.argv[1]
-names = "two one alarm reminder worst search splash menu confirm wifi".split()
+names = "two number worst one water heat alarm weak reminder strip info1 info2 info0 search menu confirm".split()
 sizes = sorted({os.path.basename(p).split("_")[0] for p in glob.glob(out + "/*.ppm")})
 for s in sizes:
     w, h = map(int, s.split("x"))
     k = 2
-    sheet = Image.new("RGB", (5 * (w * k + 16) + 16, 2 * (h * k + 16) + 16), (110, 110, 110))
+    sheet = Image.new("RGB", (5 * (w * k + 16) + 16, -(-len(names) // 5) * (h * k + 16) + 16), (110, 110, 110))
     for i, n in enumerate(names):
         im = Image.open(f"{out}/{s}_{n}.ppm").resize((w * k, h * k), Image.NEAREST)
         sheet.paste(im, (16 + i % 5 * (w * k + 16), 16 + i // 5 * (h * k + 16)))

@@ -53,6 +53,7 @@ struct AlarmItem {
 };
 
 #define SVT_ALERT_MAX 32
+#define SVT_ALERT_FULL_MS 30000UL   // сколько держать окно тревоги на весь экран
 
 class AlertManager {
  public:
@@ -126,6 +127,13 @@ class AlertManager {
     a.kind = it.kind;
     a.type = it.type;
     a.phase = ((now / 500UL) % 2) == 1;
+    a.full = now - openedMs_ < SVT_ALERT_FULL_MS;
+    a.twoTariff = m.twoTariff;
+    a.hasT1 = m.hasT1;
+    a.hasT2 = m.hasT2;
+    a.meterType = m.type;
+    a.t1 = m.t1;
+    a.t2 = m.t2;
     a.pos = shown_ + 1;
     a.count = n_;
     snprintf(a.sn, sizeof(a.sn), "%lu", (unsigned long)m.id);
@@ -136,6 +144,7 @@ class AlertManager {
   void ackCurrent() {
     if (n_ == 0) return;
     ack(items_[shown_ < n_ ? shown_ : 0]);
+    openedMs_ = millis();             // остальные тревоги снова на весь экран
     rebuild(millis());
   }
 
@@ -320,6 +329,7 @@ class AlertManager {
         if (remDone_[i] != mk) items_[n++] = AlarmItem{2, i, 0};
       }
     }
+    if (n > n_) openedMs_ = now;      // появилась новая тревога или напоминание: открыть окно
     n_ = n;
   }
 
@@ -344,12 +354,16 @@ class AlertManager {
     }
     switch (it.type) {
       case AL_LOW_BAT:
+        snprintf(a.value, sizeof(a.value), "%u %%", m.battery);
+        snprintf(a.detail, sizeof(a.detail), "порог %u %%", cfg.lowBat);
         snprintf(a.titleS, sizeof(a.titleS), "BAT");
         snprintf(a.reasonS, sizeof(a.reasonS), "%u%%", m.battery);
         snprintf(a.titleL, sizeof(a.titleL), "LOW BAT");
         snprintf(a.reasonL, sizeof(a.reasonL), "%u%%<=%u%%", m.battery, cfg.lowBat);
         break;
       case AL_HIGH_TEMP:
+        snprintf(a.value, sizeof(a.value), "%.1f °", m.temp);
+        snprintf(a.detail, sizeof(a.detail), "порог %d°", cfg.highTemp);
         snprintf(a.titleS, sizeof(a.titleS), "TEMP");
         snprintf(a.reasonS, sizeof(a.reasonS), "%dC", (int)lroundf(m.temp));
         snprintf(a.titleL, sizeof(a.titleL), "HIGH TEMP");
@@ -357,6 +371,8 @@ class AlertManager {
         break;
       case AL_NO_DATA: {
         uint32_t h = (now - m.lastSeenMs) / 3600000UL;
+        snprintf(a.value, sizeof(a.value), "%lu ч", (unsigned long)h);
+        snprintf(a.detail, sizeof(a.detail), "без данных, порог %u ч", cfg.noDataH);
         snprintf(a.titleS, sizeof(a.titleS), "DATA");
         snprintf(a.reasonS, sizeof(a.reasonS), "%luh", (unsigned long)h);
         snprintf(a.titleL, sizeof(a.titleL), "NO DATA");
@@ -365,6 +381,8 @@ class AlertManager {
       }
       case AL_NO_FLOW: {
         uint32_t h = (now - flow_[it.meter].lastChangeMs) / 3600000UL;
+        snprintf(a.value, sizeof(a.value), "%lu ч", (unsigned long)h);
+        snprintf(a.detail, sizeof(a.detail), "без расхода, порог %u ч", cfg.noFlowH);
         snprintf(a.titleS, sizeof(a.titleS), "FLOW");
         snprintf(a.reasonS, sizeof(a.reasonS), "%luh", (unsigned long)h);
         snprintf(a.titleL, sizeof(a.titleL), "NO FLOW");
@@ -376,6 +394,10 @@ class AlertManager {
         bool first = cfg.limit1 && (m.t1 - d.b1) * 1000.0 > cfg.limit1;
         long used = lround((first ? (m.t1 - d.b1) : (m.t2 - d.b2)) * 1000.0);
         long lim = first ? (long)cfg.limit1 : (long)cfg.limit2;
+        const char* what = !m.twoTariff ? "" : (m.type == 2 ? (first ? "горячая, " : "холодная, ")
+                                                            : (first ? "тариф 1, " : "тариф 2, "));
+        snprintf(a.value, sizeof(a.value), "%ld л", used);
+        snprintf(a.detail, sizeof(a.detail), "%sлимит %ld л", what, lim);
         snprintf(a.titleS, sizeof(a.titleS), "LIM");
         snprintf(a.reasonS, sizeof(a.reasonS), "%ldL", used);
         snprintf(a.titleL, sizeof(a.titleL), "DAILY LIM");
@@ -383,6 +405,8 @@ class AlertManager {
         break;
       }
       default:  // AL_WEAK_BLE
+        snprintf(a.value, sizeof(a.value), "%d дБм", m.rssi);
+        snprintf(a.detail, sizeof(a.detail), "порог %d дБм", cfg.weakDbm);
         snprintf(a.titleS, sizeof(a.titleS), "RSSI");
         snprintf(a.reasonS, sizeof(a.reasonS), "%d", m.rssi);
         snprintf(a.titleL, sizeof(a.titleL), "WEAK BLE");
@@ -405,4 +429,5 @@ class AlertManager {
   uint8_t n_ = 0;
   uint8_t shown_ = 0;
   uint32_t lastEval_ = 0;
+  uint32_t openedMs_ = 0;      // когда окно тревоги открылось
 };

@@ -1,4 +1,5 @@
-// Версия 3.2.36, изменения: новый цветной экран (русский текст, без мерцания, подстройка под размер дисплея).
+// Версия 3.2.36, изменения: новый цветной экран: общий и горячая крупно,
+// окна тревоги, напоминания и информации (UP+DOWN коротко), русский текст, без мерцания.
 // Monitor Elehant (monitor_elehant): BLE-приём (пассивный) + таблица счётчиков + дисплей + Wi-Fi AP+STA + WEB + Serial0
 // Плата и дисплей выбираются ниже (BOARD_TYPE, DISPLAY_TYPE). Пины: monitor_boards.h, общие настройки: monitor_profile.h
 
@@ -85,6 +86,8 @@ Buttons buttons;
 BLEScan* scan;
 #endif
 uint8_t current = 0;
+uint8_t infoPage = 0;     // окно информации: 0 закрыто, 1 счётчик, 2 сеть и прибор
+uint32_t infoMs = 0;      // последнее нажатие в окне информации
 
 // ---------- очередь событий: BLE-задача только кладёт данные, печать в loop() ----------
 struct PacketEvent {
@@ -246,8 +249,8 @@ void loop() {
     evTail = (evTail + 1) % SVT_EVQ_SIZE;
   }
 
-  // кнопки: одиночные (переключение или подтверждение тревоги), обе коротко (подтвердить все),
-  // обе удерживать 3 с (сервисное меню). В сервисном меню кнопки управляют меню.
+  // кнопки: одиночные (переключение или подтверждение тревоги), обе коротко (подтвердить все
+  // или открыть окно информации), обе удерживать 3 с (сервисное меню). В сервисном меню кнопки управляют меню.
   uint8_t cnt = meters.count();
   BtnEvent ev = buttons.poll();
   if (svc.active()) {
@@ -256,11 +259,19 @@ void loop() {
     svc.open();
   } else if (ev == BTN_BOTH) {
     if (alerts.visibleCount() > 0) alerts.ackAll();
+#if DISPLAY_TYPE != DISPLAY_LCD5110
+    else { infoPage = infoPage ? 0 : 1; infoMs = millis(); }   // окно информации: открыть или закрыть
+  } else if (infoPage && alerts.visibleCount() == 0 && (ev == BTN_UP || ev == BTN_DOWN)) {
+    infoPage = infoPage == 1 ? 2 : 1;
+    infoMs = millis();
+#endif
   } else if (ev == BTN_UP || ev == BTN_DOWN) {
     if (alerts.visibleCount() > 0 && SVT_ACK_SINGLE_BUTTON) alerts.ackCurrent();
     else if (cnt) current = (ev == BTN_UP) ? (current + 1) % cnt : (current + cnt - 1) % cnt;
   }
   if (cnt && current >= cnt) current = 0;
+  // окно информации закрывается само через минуту; тревога и меню важнее
+  if (infoPage && (svc.active() || alerts.visibleCount() > 0 || millis() - infoMs > 60000UL)) infoPage = 0;
   svc.loop();
   tg.loop();
 
@@ -283,6 +294,11 @@ void loop() {
       MenuView v;
       svc.build(v);
       display.showMenu(v);
+#if DISPLAY_TYPE != DISPLAY_LCD5110
+    } else if (infoPage) {
+      bool ok = cnt && meters.get(current, m);
+      display.showInfo(infoPage, ok ? &m : nullptr, wifi.apIp().c_str());
+#endif
     } else if (cnt && meters.get(current, m)) {
       display.setTariffLabels(store.customName(m.type, m.id, 1), store.customName(m.type, m.id, 2));
       display.showMeter(m, current, cnt);

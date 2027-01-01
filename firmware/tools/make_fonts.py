@@ -10,9 +10,9 @@ from PIL import Image, ImageDraw, ImageFont
 TEXT = ("".join(map(chr, range(0x20, 0x7F))) + "°·³№—…≤≥ЁёΣ"
         + "".join(map(chr, range(0x410, 0x450))))
 DIGITS = "0123456789.-"
-FONTS = [("F_S", 13, 500, TEXT), ("F_M", 18, 500, TEXT),
-         ("F_D20", 20, 600, DIGITS), ("F_D26", 26, 600, DIGITS),
-         ("F_D36", 36, 600, DIGITS), ("F_D50", 50, 600, DIGITS)]
+FONTS = [("F_S", 13, 500, TEXT), ("F_B", 16, 600, TEXT), ("F_M", 18, 500, TEXT),
+         ("F_D22", 22, 700, DIGITS), ("F_D28", 28, 700, DIGITS), ("F_D34", 34, 700, DIGITS),
+         ("F_D42", 42, 700, DIGITS), ("F_D50", 50, 700, DIGITS)]
 
 
 def emit(out, path, name, size, weight, chars):

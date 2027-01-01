@@ -26,13 +26,19 @@
 #define C_FG    UI_RGB(255, 255, 255)
 #define C_DIM   UI_RGB(160, 172, 184)   // второстепенный текст
 #define C_OFF   UI_RGB(72, 84, 96)      // незаполненные столбики сигнала
-#define C_HOT   UI_RGB(255, 148, 64)    // тариф 1
-#define C_COLD  UI_RGB(80, 192, 255)    // тариф 2
+#define C_TOTAL UI_RGB(20, 120, 80)     // поле "Общий"
+#define C_HOT   UI_RGB(196, 84, 16)     // поле тарифа 1
+#define C_COLD  UI_RGB(16, 104, 184)    // поле однотарифного счётчика
+#define C_GAS   UI_RGB(140, 100, 0)     // поле газового счётчика
+#define C_HEAT  UI_RGB(152, 32, 80)     // поле счётчика тепла
+#define C_STRIP UI_RGB(12, 52, 92)      // строка тарифа 2
+#define C_STALE UI_RGB(70, 76, 84)      // поля, когда данные устарели
 #define C_OK    UI_RGB(72, 220, 120)
 #define C_WARN  UI_RGB(255, 208, 64)
 #define C_BAD   UI_RGB(255, 80, 72)
-#define C_ALARM UI_RGB(200, 24, 24)     // фон тревоги
-#define C_NOTE  UI_RGB(16, 88, 176)     // фон напоминания и выбранной строки меню
+#define C_ALARM UI_RGB(200, 18, 18)     // окно тревоги
+#define C_REMND UI_RGB(96, 40, 160)     // окно напоминания
+#define C_NOTE  UI_RGB(16, 88, 176)     // заголовок окна и выбранная строка меню
 
 class Svt15Tft {
  public:
@@ -90,12 +96,21 @@ class Svt15Tft {
     render();
   }
 
+  // Окно информации: страница 1 счётчик (m = nullptr: счётчиков нет), 2 сеть и прибор
+  void showInfo(uint8_t page, const MeterData* m, const char* apIp) {
+    page_ = page;
+    m_ = m;
+    apIp_ = apIp;
+    scene_ = INFO;
+    render();
+  }
+
   void setWifiInfo(const WifiInfo& w) { wifi_ = w; }
   void setAlert(const AlertInfo& a) { alert_ = a; }
   void setClock(const ClockInfo& c) { clock_ = c; }
 
  private:
-  enum Scene : uint8_t { SPLASH, SEARCH, METER, MENU };
+  enum Scene : uint8_t { SPLASH, SEARCH, METER, MENU, INFO };
 
   // ---------- вывод ----------
   void invalidate() { for (uint8_t i = 0; i < MAX_BANDS; i++) sent_[i] = false; }
@@ -112,6 +127,7 @@ class Svt15Tft {
         case SEARCH: drawSearch(); break;
         case METER:  drawMeter();  break;
         case MENU:   drawMenu();   break;
+        case INFO:   drawInfo();   break;
       }
       uint32_t k = c_.hash();
       if (sent_[i] && hash_[i] == k) continue;
@@ -148,6 +164,8 @@ class Svt15Tft {
   static const char* typeName(uint8_t t) {
     return t == 1 ? "Газ" : (t == 2 ? "Вода" : (t == 4 ? "Тепло" : "Счётчик"));
   }
+
+  static uint16_t typeColor(uint8_t t) { return t == 1 ? C_GAS : (t == 4 ? C_HEAT : C_COLD); }
 
   static const char* wifiState(const char* s) {
     static const char* const tr[][2] = {
@@ -220,224 +238,291 @@ class Svt15Tft {
     drawNet(h_ - lineH_ - 1);
   }
 
-  void drawHeader() {
-    const UiFont& f = font();
-    int base = mid(0, hdrH_, f);
-    int right = drawClock(w_ - pad_, 0, hdrH_) - 6;
-    char b[48];
-    int x = pad_;
-    if (cnt_ > 1) {
-      snprintf(b, sizeof(b), "%u/%u", idx_ + 1, cnt_);
-      x = c_.text(x, base, f, b, C_DIM) + (big_ ? 10 : 6);
-    }
-    snprintf(b, sizeof(b), "%s %lu", typeName(m_->type), (unsigned long)m_->id);
-    if (uiWidth(f, b) > right - x) snprintf(b, sizeof(b), "%lu", (unsigned long)m_->id);
-    c_.text(x, base, f, b, C_FG, right - x);
-  }
-
   const char* unit() const { return m_->type == 4 ? "ГДж" : "м³"; }
-
-  // Размещение показания в карточке: название слева в строке или сверху
-  // Знак суммы из шрифта, крупнее остальных подписей
-  const UiFont& labelFont(const char* label) const { return strcmp(label, "Σ") == 0 ? F_M : font(); }
-  struct Place { bool stacked; int x, y, w, h, labelW; };
-
-  Place place(int x, int y, int w, int h, const char* label, const char* v) const {
-    const UiFont& f = font();
-    int lx = x + (big_ ? 10 : 7), lw = w - (big_ ? 18 : 12);
-    int need = uiWidth(labelFont(label), label), room = lw - uiWidth(F_D20, v) - uiWidth(f, unit()) - 9;
-    Place p;
-    p.stacked = h >= f.cap + F_D20.cap + 10 && (h >= 64 || need > room);
-    if (p.stacked) {
-      int top = f.cap + (h >= 64 ? 12 : 7);
-      p.labelW = lw;
-      p.x = lx; p.y = y + top; p.w = lw; p.h = h - top - 3;
-    } else {
-      p.labelW = need < room ? need : (room >= 24 ? room : 0);     // на совсем короткое место название не ставим
-      int used = p.labelW ? p.labelW + 6 : 0;
-      p.x = lx + used; p.y = y + 3; p.w = lw - used; p.h = h - 6;
-    }
-    return p;
-  }
-
-  // Номер самого крупного шрифта, в который помещается показание
-  static const UiFont& digits(int i) {
-    static const UiFont* const fonts[] = {&F_D50, &F_D36, &F_D26, &F_D20};
-    return *fonts[i];
-  }
-  int fit(const Place& p, const char* v) const {
-    int uw = uiWidth(font(), unit()) + 3;
-    for (int i = 0; i < 3; i++)
-      if (digits(i).cap <= p.h && uiWidth(digits(i), v) + uw <= p.w) return i;
-    return 3;
-  }
-
-  struct Card { int x, y, w, h; const char* label; const char* v; uint16_t col; };
-
-  // Карточки показаний: цифры во всех карточках одного размера
-  void drawCards(const Card* cards, int n) {
-    const UiFont& uf = font();
-    int size = 0;
-    for (int i = 0; i < n; i++) {
-      const Card& k = cards[i];
-      int s = fit(place(k.x, k.y, k.w, k.h, k.label, k.v), k.v);
-      if (s > size) size = s;
-    }
-    const UiFont& f = digits(size);
-    for (int i = 0; i < n; i++) {
-      const Card& k = cards[i];
-      Place p = place(k.x, k.y, k.w, k.h, k.label, k.v);
-      c_.round(k.x, k.y, k.w, k.h, big_ ? 6 : 4, C_CARD);
-      c_.rect(k.x, k.y + 5, big_ ? 4 : 3, k.h - 10, k.col);
-      int lx = k.x + (big_ ? 10 : 7);
-      if (p.labelW) c_.text(lx, p.stacked ? p.y - 3 : mid(k.y, k.h, labelFont(k.label)), p.stacked ? uf : labelFont(k.label), k.label, C_DIM, p.labelW);
-
-      // целая часть ярче дробной, единица измерения мелко
-      int total = uiWidth(f, k.v), uw = uiWidth(uf, unit()) + 3;
-      bool showUnit = total + uw <= p.w;
-      if (showUnit) total += uw;
-      int x = p.x + (!p.stacked && total < p.w ? p.w - total : 0), base = mid(p.y, p.h, f);
-      char a[24];
-      snprintf(a, sizeof(a), "%s", k.v);
-      char* dot = strchr(a, '.');
-      if (dot) *dot = 0;
-      x = c_.text(x, base, f, a, k.col);
-      if (dot) { *dot = '.'; x = c_.text(x, base, f, dot, uiMix(C_CARD, k.col, 10)); }
-      if (showUnit) c_.text(x + 3, base, uf, unit(), C_DIM);
-    }
-  }
-
-  void drawValues(int y, int h) {
-    const MeterData& m = *m_;
-    int x = pad_ / 2, w = w_ - pad_, gap = big_ ? 5 : 3;
-    char v1[24], v2[24], vt[24];
-    fmt(v1, sizeof(v1), m.hasT1, m.t1, m.dec);
-    if (!m.twoTariff) {
-      Card k = {x, y, w, h, lab1_[0] ? lab1_ : "Показания", v1, m.type == 2 ? C_COLD : C_HOT};
-      drawCards(&k, 1);
-      return;
-    }
-    fmt(v2, sizeof(v2), m.hasT2, m.t2, m.dec);
-    fmt(vt, sizeof(vt), m.hasT1 && m.hasT2, m.t1 + m.t2, m.dec);
-    const char* n1 = lab1_[0] ? lab1_ : (m.type == 2 ? "Горячая" : "Тариф 1");
-    const char* n2 = lab2_[0] ? lab2_ : (m.type == 2 ? "Холодная" : "Тариф 2");
-    int row = (h - 2 * gap) / 3;
-    if (w_ >= 240 && row < 40) {               // широкий низкий экран: тарифы рядом, сумма под ними
-      int sum = h / 3, top = h - sum - gap, cw = (w - gap) / 2;
-      const Card k[] = {{x, y, cw, top, n1, v1, C_HOT}, {x + w - cw, y, cw, top, n2, v2, C_COLD},
-                        {x, y + top + gap, w, sum, "Σ", vt, C_FG}};
-      drawCards(k, 3);
-    } else {
-      const Card k[] = {{x, y, w, row, n1, v1, C_HOT}, {x, y + row + gap, w, row, n2, v2, C_COLD},
-                        {x, y + 2 * (row + gap), w, h - 2 * (row + gap), "Σ", vt, C_FG}};
-      drawCards(k, 3);
-    }
-  }
 
   static void fmt(char* out, size_t n, bool has, double v, uint8_t dec) {
     if (has) snprintf(out, n, "%.*f", dec, v);
     else snprintf(out, n, "---");
   }
 
-  // Температура, батарея, сигнал и возраст данных
-  void drawStatus(int y) {
+  // Самый крупный шрифт цифр, в котором целая часть помещается в w x h
+  static int digitsFit(const char* v, int w, int h) {
+    char a[24];
+    whole(v, a, sizeof(a));
+    for (int i = 0; i < 4; i++) if (digits(i).cap <= h && uiWidth(digits(i), a) <= w) return i;
+    return 4;
+  }
+  static const UiFont& digits(int i) {
+    static const UiFont* const fonts[] = {&F_D50, &F_D42, &F_D34, &F_D28, &F_D22};
+    return *fonts[i];
+  }
+  static void whole(const char* v, char* out, size_t n) {
+    snprintf(out, n, "%s", v);
+    char* dot = strchr(out, '.');
+    if (dot) *dot = 0;
+  }
+
+  // Поле показания: название, крупная целая часть, под ней дробная и единица измерения
+  void drawTile(int x, int w, int h, const char* label, const char* v, uint16_t bg, int size) {
+    const UiFont& lf = big_ ? F_M : F_S;
+    c_.rect(x, 0, w, h, bg);
+    int cx = x + w / 2, top = lf.cap + (big_ ? 14 : 8), fracH = F_M.cap + (big_ ? 14 : 9);
+    c_.textC(cx, top - 2, lf, label, C_FG, w - 6);
+    char a[24], b[32];
+    whole(v, a, sizeof(a));
+    const char* dot = strchr(v, '.');
+    snprintf(b, sizeof(b), "%s %s", dot ? dot : "", unit());
+    c_.textC(cx, mid(top, h - fracH - top, digits(size)), digits(size), a, C_FG, w);
+    c_.textC(cx, h - (fracH - F_M.cap) / 2 - 1, F_M, b, uiMix(bg, C_FG, 13), w - 4);
+  }
+
+  // Общий и горячая одного размера (их передают), холодная строкой под ними
+  void drawMeter() {
+    if (alert_.show && alert_.full) { drawAlertWindow(); return; }
     const MeterData& m = *m_;
     const UiFont& f = font();
-    int base = mid(y, lineH_, f), x = pad_, gap = big_ ? 14 : 7;
+    int line = big_ ? 30 : 21, tiles = h_ - 2 * line;
+    bool old = now_ - m.lastSeenMs > NO_DATA_MS;
+    if (!m.valid) {
+      c_.textC(w_ / 2, h_ / 2, F_M, "Нет данных", C_BAD);
+      return;
+    }
+    char v1[24], v2[24], vt[24], b[40];
+    fmt(v1, sizeof(v1), m.hasT1, m.t1, m.dec);
+    int room = tiles - (big_ ? 2 * F_M.cap + 32 : F_S.cap + F_M.cap + 21);
+    uint16_t sb = C_STRIP;
+    if (m.twoTariff) {
+      fmt(v2, sizeof(v2), m.hasT2, m.t2, m.dec);
+      fmt(vt, sizeof(vt), m.hasT1 && m.hasT2, m.t1 + m.t2, m.dec);
+      int half = w_ / 2;
+      int s1 = digitsFit(vt, half - 6, room), s2 = digitsFit(v1, half - 6, room);
+      int size = s1 > s2 ? s1 : s2;
+      drawTile(0, half, tiles, "Общий", vt, old ? C_STALE : C_TOTAL, size);
+      drawTile(half, w_ - half, tiles, lab1_[0] ? lab1_ : (m.type == 2 ? "Горячая" : "Тариф 1"), v1,
+               old ? uiMix(C_BG, C_STALE, 11) : C_HOT, size);
+    } else {
+      drawTile(0, w_, tiles, lab1_[0] ? lab1_ : "Показания", v1, old ? C_STALE : typeColor(m.type), digitsFit(v1, w_ - 8, room));
+    }
+
+    if (alert_.show) { drawAlertStrip(tiles, h_ - tiles); return; }
+
+    c_.rect(0, tiles, w_, line, sb);
+    int base = mid(tiles, line, f);
+    if (m.twoTariff) {
+      const UiFont& vf = big_ ? F_M : F_B;
+      const char* name = lab2_[0] ? lab2_ : (m.type == 2 ? "Холодная" : "Тариф 2");
+      snprintf(b, sizeof(b), "%s %s", v2, unit());
+      if (uiWidth(f, name) + uiWidth(vf, b) + 6 > w_ - 2 * pad_) snprintf(b, sizeof(b), "%s", v2);
+      c_.textR(w_ - pad_, mid(tiles, line, vf), vf, b, C_FG);
+      c_.text(pad_, base, f, name, uiMix(sb, C_FG, 12), w_ - 2 * pad_ - uiWidth(vf, b) - 6);
+    } else {
+      snprintf(b, sizeof(b), "%s  №%lu", typeName(m.type), (unsigned long)m.id);
+      c_.text(pad_, base, f, b, C_FG, w_ - 2 * pad_);
+    }
+    drawFoot(h_ - line, line, old);
+  }
+
+  // Нижняя строка: состояние и номер счётчика сменяются каждые 4 секунды, время видно всегда
+  void drawFoot(int y, int h, bool old) {
+    const MeterData& m = *m_;
+    const UiFont& f = font();
+    int base = mid(y, h, f), x = pad_, gap = big_ ? 14 : 6, right = drawClock(w_ - pad_, y, h) - 5;
     char b[40];
+    bool noNet = wifi_.enabled && !wifi_.connected;
+    uint32_t part = (now_ / 4000UL) % (noNet ? 3 : 2);
+    if (part == 1) {
+      snprintf(b, sizeof(b), "%u/%u  №%lu", idx_ + 1, cnt_, (unsigned long)m.id);
+      c_.text(x, base, f, b, C_DIM, right - x);
+      return;
+    }
+    if (part == 2) {
+      c_.text(x, base, f, "Нет связи Wi-Fi", C_WARN, right - x);
+      return;
+    }
     if (m.hasTemp) {
       snprintf(b, sizeof(b), "%.1f°", m.temp);
       x = c_.text(x, base, f, b, C_FG) + gap;
     }
-    uint16_t bc = m.battery <= LOW_BAT_PCT ? C_BAD : C_FG;
-    if (w_ >= 150) {                            // на узком экране только проценты
-      drawBattery(x, base, m.battery, bc);
-      x += f.cap * 2 + (big_ ? 4 : 2);
+    if (w_ >= 150) {                            // на узком экране только сигнал и возраст данных
+      drawBattery(x, base, m.battery, m.battery <= LOW_BAT_PCT ? C_BAD : C_DIM);
+      x += f.cap * 2 + gap;
     }
-    snprintf(b, sizeof(b), "%u%%", m.battery);
-    x = c_.text(x, base, f, b, bc) + gap;
     drawBars(x, base, svt15SignalBars(m.rssi));
-    x += big_ ? 19 : 15;
-
-    uint32_t age = now_ - m.lastSeenMs, mins = age / 60000UL;
-    bool old = age > NO_DATA_MS;
-    char t[16];
-    if (mins < 1)         snprintf(t, sizeof(t), "сейчас");
-    else if (mins < 60)   snprintf(t, sizeof(t), "%lu мин", (unsigned long)mins);
-    else if (mins < 2880) snprintf(t, sizeof(t), "%lu ч", (unsigned long)(mins / 60));
-    else                  snprintf(t, sizeof(t), "%lu д", (unsigned long)(mins / 1440));
-    int room = w_ - pad_ - x - gap;
-    snprintf(b, sizeof(b), old ? "нет данных %s" : (mins < 1 ? "%s" : "%s назад"), t);
-    if (uiWidth(f, b) > room) snprintf(b, sizeof(b), "%s", t);
-    c_.textR(w_ - pad_, base, f, b, old ? C_BAD : C_DIM);
+    x += (big_ ? 19 : 15) + gap;
+    ageText(b, sizeof(b));
+    if (x + uiWidth(f, b) <= right) c_.text(x, base, f, b, old ? C_BAD : C_DIM);
   }
 
-  // Тревога или напоминание: мигающая плашка внизу, показания остаются видны
-  void drawAlert(int y, int h) {
+  void ageText(char* t, size_t n) const {
+    uint32_t mins = (now_ - m_->lastSeenMs) / 60000UL;
+    if (mins < 60)        snprintf(t, n, "%lu мин", (unsigned long)mins);
+    else if (mins < 2880) snprintf(t, n, "%lu ч", (unsigned long)(mins / 60));
+    else                  snprintf(t, n, "%lu д", (unsigned long)(mins / 1440));
+  }
+
+  // ---------- тревоги и напоминания ----------
+  const char* alertTitle() const {
     static const char* const names[] = {"Низкий заряд", "Перегрев", "Нет данных", "Нет расхода",
                                         "Суточный лимит", "Слабый сигнал"};
+    if (alert_.kind == 2) return "Передайте показания";
+    return alert_.type < 6 ? names[alert_.type] : alert_.titleL;
+  }
+
+  // Окно на весь экран: тревога со значением и порогом или напоминание с показаниями для передачи
+  void drawAlertWindow() {
+    bool rem = alert_.kind == 2;
+    uint16_t bg = rem ? C_REMND : C_ALARM;
     const UiFont& f = font();
-    uint16_t bg = alert_.kind == 1 ? C_ALARM : C_NOTE;
-    if (!alert_.phase) bg = uiMix(C_BG, bg, 9);
-    c_.round(pad_ / 2, y, w_ - pad_, h, big_ ? 6 : 4, bg);
-    int x = pad_ + 3, right = w_ - pad_ - 3, row = h / 2;
-    int b1 = mid(y + 1, row, f), b2 = mid(y + row - 1, row, f);
-    const char* title = alert_.kind == 2 ? "Передайте показания"
-                        : (alert_.type < 6 ? names[alert_.type] : alert_.titleL);
-    c_.text(x, b1, f, title, C_FG, right - x);
-    char r[40];
-    if (alert_.kind == 1) {
-      reasonRu(alert_.reasonL, r, sizeof(r));
-      int room = right - x - uiWidth(f, title) - 8;
-      if (uiWidth(f, r) > room) {                // порог не помещается: только само значение
-        for (char* q = r; *q; q++) if (*q == ' ' && q[1] != (char)0xD0) { *q = 0; break; }
+    const UiFont& tf = big_ ? F_M : F_B;
+    int fh = big_ ? 32 : 20, hh = big_ ? 40 : 26, numB = h_ - fh - (big_ ? 9 : 6);
+    char b[40];
+    c_.rect(0, 0, w_, h_, bg);
+    // подсказка внизу мигает
+    c_.rect(0, h_ - fh, w_, fh, uiMix(C_BG, bg, alert_.phase ? 11 : 7));
+#if SVT_ACK_SINGLE_BUTTON
+    const char* hint = rem ? "любая кнопка: передано" : "любая кнопка: принять";
+#else
+    const char* hint = rem ? "обе кнопки: передано" : "обе кнопки: принять";
+#endif
+    c_.textC(w_ / 2, mid(h_ - fh, fh, f), f, hint, C_FG);
+
+    snprintf(b, sizeof(b), "№%s", alert_.sn);
+    int x = c_.text(pad_ + 2, numB, f, b, C_FG);
+    b[0] = 0;
+    if (alert_.count > 1) snprintf(b, sizeof(b), "%u из %u", alert_.pos, alert_.count);
+    else if (clock_.valid) snprintf(b, sizeof(b), "%02u.%02u.%04u", clock_.day, clock_.mon, clock_.year);
+    if (x + 6 + uiWidth(f, b) <= w_ - pad_) c_.textR(w_ - pad_ - 2, numB, f, b, C_FG);
+    int y1 = numB - f.cap - 5;                    // нижняя граница середины окна
+
+    if (rem) {
+      const UiFont& rf = uiWidth(tf, alertTitle()) <= w_ - 4 ? tf : F_S;
+      c_.textC(w_ / 2, mid(0, hh, rf), rf, alertTitle(), C_FG);
+      char v1[24], vt[24];
+      fmt(v1, sizeof(v1), alert_.hasT1, alert_.t1, 3);
+      fmt(vt, sizeof(vt), alert_.hasT1 && alert_.hasT2, alert_.t1 + alert_.t2, 3);
+      int gap = 4, w = (w_ - 3 * gap) / 2, h = y1 - hh;
+      int room = h - f.cap - 14;
+      if (alert_.twoTariff) {
+        int a = digitsFit(vt, w - 6, room), c = digitsFit(v1, w - 6, room), size = a > c ? a : c;
+        drawSend(gap, hh, w, h, "Общий", vt, C_TOTAL, size);
+        drawSend(w_ - gap - w, hh, w, h, alert_.meterType == 2 ? "Горячая" : "Тариф 1", v1, C_HOT, size);
+      } else {
+        drawSend(gap, hh, w_ - 2 * gap, h, "Показания", v1, typeColor(alert_.meterType), digitsFit(v1, w_ - 16, room));
       }
-      if (uiWidth(f, r) <= room) c_.textR(right, b1, f, r, C_FG);
+      return;
     }
+
+    // знак тревоги и название
+    int th = big_ ? 24 : 18, ty = (hh - th) / 2 + 1, tx = pad_ + 2;
+    for (int j = 0; j < th; j++) c_.rect(tx + (th - 1 - j) / 2, ty + j, j + 2, 1, C_WARN);
+    int bar = th / 9, bx = tx + (th + 1 - bar) / 2;
+    c_.rect(bx, ty + th * 3 / 8, bar, th * 3 / 8 - 1, C_ALARM);
+    c_.rect(bx, ty + th - bar - 2, bar, bar, C_ALARM);
+    c_.text(tx + th + 7, mid(0, hh, tf), tf, alertTitle(), C_FG, w_ - tx - th - 9);
+
+    // значение крупно, единица рядом; порог под ним
+    c_.textC(w_ / 2, y1, f, alert_.detail, uiMix(bg, C_FG, 13));
+    char num[20];
+    snprintf(num, sizeof(num), "%s", alert_.value);
+    char* sp = strchr(num, ' ');
+    const char* u = "";
+    if (sp) { *sp = 0; u = sp + 1; }
+    int h = y1 - f.cap - 4 - hh, uw = uiWidth(F_M, u) + 5, size = digitsFit("0", w_, h);
+    while (size < 4 && uiWidth(digits(size), num) + uw > w_ - 8) size++;
+    const UiFont& df = digits(size);
+    int left = (w_ - uiWidth(df, num) - uw) / 2, base = mid(hh, h, df);
+    c_.text(c_.text(left, base, df, num, C_FG) + 5, base, F_M, u, C_FG);
+  }
+
+  // Показание для передачи: целые кубометры, без округления
+  void drawSend(int x, int y, int w, int h, const char* label, const char* v, uint16_t bg, int size) {
+    const UiFont& f = font();
+    char a[24];
+    whole(v, a, sizeof(a));
+    c_.round(x, y, w, h, 4, bg);
+    c_.textC(x + w / 2, y + f.cap + 5, f, label, C_FG, w - 6);
+    int top = y + f.cap + 7;
+    c_.textC(x + w / 2, mid(top, y + h - top, digits(size)), digits(size), a, C_FG, w);
+  }
+
+  // Полоса внизу, когда окно уже показано: показания остаются видны
+  void drawAlertStrip(int y, int h) {
+    const UiFont& f = font();
+    const UiFont& tf = big_ ? F_M : F_B;
+    uint16_t bg = alert_.kind == 1 ? C_ALARM : C_REMND;
+    c_.rect(0, y, w_, h, alert_.phase ? bg : uiMix(C_BG, bg, 10));
+    int right = w_ - pad_, b1 = mid(y, h / 2, tf), b2 = mid(y + h / 2 - 1, h / 2, f);
+    const char* title = alertTitle();
+    bool showV = alert_.kind == 1 && uiWidth(tf, title) + 6 + uiWidth(tf, alert_.value) <= right - pad_;
+    c_.text(pad_, b1, uiWidth(tf, title) <= right - pad_ ? tf : F_S, title, C_FG, right - pad_);
+    if (showV) c_.textR(right, b1, tf, alert_.value, C_FG);
+    char r[40];
     if (alert_.count > 1) snprintf(r, sizeof(r), "№%s  %u/%u", alert_.sn, alert_.pos, alert_.count);
     else snprintf(r, sizeof(r), "№%s", alert_.sn);
-    int e = c_.text(x, b2, f, r, C_FG, right - x);
+    int e = c_.text(pad_, b2, f, r, C_FG, right - pad_);
 #if SVT_ACK_SINGLE_BUTTON
     const char* hint = "кнопка: ОК";
 #else
-    const char* hint = "обе кнопки: ОК";
+    const char* hint = "обе: ОК";
 #endif
-    if (e + 8 + uiWidth(f, hint) <= right) c_.textR(right, b2, f, hint, C_FG);
+    if (e + 6 + uiWidth(f, hint) <= right) c_.textR(right, b2, f, hint, C_FG);
   }
 
-  // "36.5C>=30C" -> "36.5° ≥ 30°", "80h>72h" -> "80ч > 72ч", "520L>500L" -> "520л > 500л"
-  static void reasonRu(const char* s, char* out, size_t n) {
-    size_t k = 0;
-    out[0] = 0;
-    for (; *s && k + 8 < n; s++) {
-      const char* t = nullptr;
-      if (s[0] == '>' && s[1] == '=') { t = " ≥ "; s++; }
-      else if (s[0] == '<' && s[1] == '=') { t = " ≤ "; s++; }
-      else if (*s == '>') t = " > ";
-      else if (*s == 'C') t = "°";
-      else if (*s == 'h') t = "ч";
-      else if (*s == 'L') t = "л";
-      else if (strcmp(s, "dBm") == 0) { t = " дБм"; s += 2; }
-      if (t) k += snprintf(out + k, n - k, "%s", t);
-      else { out[k++] = *s; out[k] = 0; }
-    }
+  // ---------- окно информации ----------
+  void infoRow(int k, const char* name, const char* v, uint16_t col) {
+    const UiFont& f = font();
+    int top = big_ ? 32 : 20, h = (h_ - top - (big_ ? 24 : 17)) / 6, y = top + k * h, base = mid(y, h, f);
+    if (k % 2) c_.rect(0, y, w_, h, C_CARD);
+    int x = c_.text(pad_, base, f, name, C_DIM) + 6, w = uiWidth(f, v), room = w_ - pad_ - x;
+    if (w > room) c_.text(x, base, f, v, col, room);
+    else c_.text(w_ - pad_ - w, base, f, v, col);
   }
 
-  void drawMeter() {
-    drawHeader();
-    if (!m_->valid) {
-      c_.textC(w_ / 2, h_ / 2, F_M, "Нет данных", C_BAD);
-      drawNet(h_ - lineH_ - 1);
+  static uint16_t level(int rssi) {
+    int n = svt15SignalBars(rssi);
+    return n >= 3 ? C_OK : (n == 2 ? C_WARN : C_BAD);
+  }
+
+  void drawInfo() {
+    const UiFont& f = font();
+    const UiFont& tf = big_ ? F_M : F_B;
+    int hh = big_ ? 32 : 20;
+    c_.rect(0, 0, w_, hh, C_NOTE);
+    c_.text(pad_, mid(0, hh, tf), tf, page_ == 1 ? "Счётчик" : "Сеть и прибор", C_FG);
+    c_.textR(w_ - pad_, mid(0, hh, f), f, page_ == 1 ? "1/2" : "2/2", C_FG);
+    int fh = big_ ? 24 : 17;
+    c_.textC(w_ / 2, mid(h_ - fh, fh, F_S), F_S, "обе кнопки: закрыть", C_DIM);
+    char b[40];
+    if (page_ == 1) {
+      if (!m_) { c_.textC(w_ / 2, h_ / 2, tf, "Счётчиков пока нет", C_WARN); return; }
+      const MeterData& m = *m_;
+      snprintf(b, sizeof(b), "%s %lu", typeName(m.type), (unsigned long)m.id);
+      infoRow(0, "Номер", b, C_FG);
+      if (m.hasTemp) snprintf(b, sizeof(b), "%.1f°", m.temp); else snprintf(b, sizeof(b), "—");
+      infoRow(1, "Температура", b, C_FG);
+      snprintf(b, sizeof(b), "%u %%", m.battery);
+      infoRow(2, "Батарея", b, m.battery <= LOW_BAT_PCT ? C_BAD : C_OK);
+      snprintf(b, sizeof(b), "%d дБм", m.rssi);
+      infoRow(3, "Сигнал", b, level(m.rssi));
+      int q = svt15Quality(m);
+      if (q >= 0) snprintf(b, sizeof(b), "%d %%", q); else snprintf(b, sizeof(b), "—");
+      infoRow(4, "Принято пакетов", b, C_FG);
+      char t[16];
+      ageText(t, sizeof(t));
+      snprintf(b, sizeof(b), "%s назад", t);
+      infoRow(5, "Данные", b, now_ - m.lastSeenMs > NO_DATA_MS ? C_BAD : C_FG);
       return;
     }
-    int foot = 2 * lineH_ + 1, fy = h_ - foot;
-    drawValues(hdrH_, fy - hdrH_ - (big_ ? 5 : 2));
-    if (alert_.show) {
-      drawAlert(fy, foot - 1);
-    } else {
-      drawStatus(fy);
-      drawNet(fy + lineH_);
-    }
+    infoRow(0, "Wi-Fi", wifi_.enabled ? wifi_.ssid : "выключен", C_FG);
+    if (!wifi_.enabled || wifi_.connected) infoRow(1, "Адрес", wifi_.connected ? wifi_.ip : "—", C_FG);
+    else infoRow(1, "Связь", wifiState(wifi_.state), C_WARN);
+    if (wifi_.connected) snprintf(b, sizeof(b), "%d дБм", wifi_.rssi); else snprintf(b, sizeof(b), "—");
+    infoRow(2, "Сигнал Wi-Fi", b, wifi_.connected ? level(wifi_.rssi) : C_FG);
+    infoRow(3, "Точка доступа", apIp_, C_FG);
+    if (clock_.valid) snprintf(b, sizeof(b), "%02u.%02u.%04u", clock_.day, clock_.mon, clock_.year);
+    else snprintf(b, sizeof(b), "не установлена");
+    infoRow(4, "Дата", b, clock_.valid ? C_FG : C_WARN);
+    infoRow(5, "Прошивка", SVT15_LCD_VERSION, C_FG);
   }
 
   // Перевод строк сервисного меню; данные (SSID, пароль, адрес) не переводятся
@@ -492,7 +577,8 @@ class Svt15Tft {
   const MeterData* m_ = nullptr;             // действительны только во время render()
   const MenuView* menu_ = nullptr;
   Scene scene_ = SPLASH;
-  uint8_t idx_ = 0, cnt_ = 0;
+  const char* apIp_ = "";
+  uint8_t idx_ = 0, cnt_ = 0, page_ = 1;
   char lab1_[24] = "", lab2_[24] = "";
   bool ready_ = false, big_ = false;
   int w_ = 0, h_ = 0, pad_ = 4, hdrH_ = 18, lineH_ = 15;

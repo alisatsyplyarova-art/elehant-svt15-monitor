@@ -129,8 +129,9 @@ class UiCanvas {
   void textR(int right, int base, const UiFont& f, const char* s, uint16_t c) {
     text(right - uiWidth(f, s), base, f, s, c);
   }
-  void textC(int mid, int base, const UiFont& f, const char* s, uint16_t c) {
-    int w = uiWidth(f, s), maxW = w_ - 4;
+  void textC(int mid, int base, const UiFont& f, const char* s, uint16_t c, int maxW = 0) {
+    int w = uiWidth(f, s);
+    if (maxW <= 0) maxW = w_ - 4;
     if (w > maxW) w = maxW;
     text(mid - w / 2, base, f, s, c, maxW);
   }

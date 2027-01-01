@@ -60,9 +60,13 @@ int main(int argc, char** argv) {
     d.showMeter(m, 0, 3);
     if (d.tft_.pushed == n || d.tft_.pushed - n > (size_t)s[0] * 32) { fprintf(stderr, "перерисовано слишком много\n"); return 1; }
     g_ms -= 500;
-    AlertInfo a; a.show = true; a.kind = 1; a.type = 4; a.phase = true; a.pos = 1; a.count = 2;
-    strcpy(a.sn, "12345678"); strcpy(a.reasonL, "520L>500L");
+    AlertInfo a; a.show = a.full = true; a.kind = 1; a.type = 4; a.phase = true; a.pos = 1; a.count = 2;
+    strcpy(a.sn, "12345678"); strcpy(a.value, "520 л"); strcpy(a.detail, "горячая, лимит 500 л");
+    a.twoTariff = a.hasT1 = a.hasT2 = true; a.t1 = m.t1; a.t2 = m.t2;
     d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "alarm.ppm");
+    a.full = false; d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "strip.ppm");
+    a.full = true; a.type = 5; strcpy(a.value, "-92 дБм"); strcpy(a.detail, "порог -85 дБм");
+    d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "weak.ppm");
     a.kind = 2; a.count = 1; d.setAlert(a); d.showMeter(m, 0, 3); dump(d, p + "reminder.ppm");
     d.setAlert(AlertInfo());
     MeterData big = m; big.t1 = 12345.6789; big.t2 = 98765.4321; big.dec = 4; big.battery = 12; big.rssi = -95; big.hasT2 = true;
@@ -74,6 +78,13 @@ int main(int argc, char** argv) {
     MeterData one = m; one.twoTariff = false; one.hasT2 = false; one.type = 1; one.hasTemp = false; one.t1 = 1523.07; one.dec = 2;
     one.lastSeenMs = g_ms;
     d.showMeter(one, 0, 1); dump(d, p + "one.ppm");
+    one.type = 2; one.hasTemp = true; one.t1 = 84.512; one.dec = 3; d.showMeter(one, 0, 1); dump(d, p + "water.ppm");
+    one.type = 4; one.t1 = 12.3456; one.dec = 4; d.showMeter(one, 0, 1); dump(d, p + "heat.ppm");
+    m.rx = 96; m.lost = 4; w.rssi = -61; d.setWifiInfo(w);
+    d.showInfo(1, &m, "192.168.4.1"); dump(d, p + "info1.ppm");
+    d.showInfo(2, &m, "192.168.4.1"); dump(d, p + "info2.ppm");
+    d.showInfo(1, nullptr, "192.168.4.1"); dump(d, p + "info0.ppm");
+    g_ms += 4000; d.showMeter(m, 0, 3); dump(d, p + "number.ppm"); g_ms -= 4000;
     MenuView v;
     menu(v, "AP", {"SSID", "Password", "IP", "Reset AP", "Back"}, 1); d.showMenu(v); dump(d, p + "menu.ppm");
     menu(v, "CONFIRM", {"DATA WILL BE", "ERASED FOREVER", "No", "Yes"}, 2); d.showMenu(v); dump(d, p + "confirm.ppm");
