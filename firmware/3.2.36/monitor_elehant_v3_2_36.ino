@@ -207,6 +207,23 @@ bool pressed(uint8_t pin) {
   return false;
 }
 
+// Один счётчик: UP листает главный экран, счётчик, сеть и прибор по кругу, DOWN в обратную сторону
+static uint8_t infoStep(uint8_t page, BtnEvent ev) { return (page + (ev == BTN_UP ? 1 : 2)) % 3; }
+
+// Проверка подключения кнопок: в Serial видно, какой вывод замкнулся на GND и какое нажатие распознано
+static void buttonLog(BtnEvent ev) {
+  static uint8_t last = 0;
+  static uint32_t ms = 0;
+  uint8_t s = (digitalRead(BTN_UP_PIN) == LOW ? 1 : 0) | (digitalRead(BTN_DOWN_PIN) == LOW ? 2 : 0);
+  if (s != last && millis() - ms >= 30) {
+    last = s;
+    ms = millis();
+    SVT_SERIAL.printf("BTN: UP GPIO%d=%s DOWN GPIO%d=%s\n", BTN_UP_PIN, s & 1 ? "pressed" : "-", BTN_DOWN_PIN, s & 2 ? "pressed" : "-");
+  }
+  static const char* const names[] = {"", "UP", "DOWN", "both", "both 3 s"};
+  if (ev != BTN_NONE) SVT_SERIAL.printf("BTN: %s\n", names[ev]);
+}
+
 // Главный экран до запуска Bluetooth и Wi-Fi: показания из памяти, ждать первый пакет не нужно
 void firstScreen() {
   WifiInfo wi;
@@ -311,6 +328,7 @@ void loop() {
   // или открыть окно информации), обе удерживать 3 с (сервисное меню). В сервисном меню кнопки управляют меню.
   uint8_t cnt = meters.count();
   BtnEvent ev = buttons.poll();
+  buttonLog(ev);
   if (svc.active()) {
     svc.onEvent(ev);
   } else if (ev == BTN_BOTH_LONG) {
@@ -320,7 +338,11 @@ void loop() {
 #if DISPLAY_TYPE != DISPLAY_LCD5110
     else { infoPage = infoPage ? 0 : 1; infoMs = millis(); }   // окно информации: открыть или закрыть
   } else if (infoPage && alerts.visibleCount() == 0 && (ev == BTN_UP || ev == BTN_DOWN)) {
-    infoPage = infoPage == 1 ? 2 : 1;
+    if (cnt <= 1) infoPage = infoStep(infoPage, ev);           // один счётчик: после последней страницы главный экран
+    else infoPage = infoPage == 1 ? 2 : 1;
+    infoMs = millis();
+  } else if (cnt <= 1 && alerts.visibleCount() == 0 && (ev == BTN_UP || ev == BTN_DOWN)) {
+    infoPage = infoStep(0, ev);                                // листать нечего: кнопка открывает окно информации
     infoMs = millis();
 #endif
   } else if (ev == BTN_UP || ev == BTN_DOWN) {
