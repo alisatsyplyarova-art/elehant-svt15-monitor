@@ -1,0 +1,7 @@
+# ESP32, 4 МБ: два раздела программы по 1,8 МБ для обновления по воздуху, настройки на прежнем месте.
+# История: 320 КБ с адреса 0x3B0000. Arduino IDE и arduino-cli берут этот файл вместо Partition Scheme.
+nvs,      data, nvs,    0x9000,   0x5000
+otadata,  data, ota,    0xe000,   0x2000
+app0,     app,  ota_0,  0x10000,  0x1D0000
+app1,     app,  ota_1,  0x1E0000, 0x1D0000
+spiffs,   data, spiffs, 0x3B0000, 0x50000
