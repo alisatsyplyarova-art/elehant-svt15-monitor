@@ -24,6 +24,9 @@ jobs:
       - run: python3 -m pip install --user --break-system-packages pillow
       - name: Draw screens
         run: firmware/tools/screen_preview/make_preview.sh out
+      - name: Build web pages for the computer
+        run: g++ -std=c++17 -Wall -Wextra -Istubs -I../../3.2.36 preview.cpp -o /tmp/web_preview
+        working-directory: firmware/tools/web_preview
       - uses: actions/upload-artifact@v4
         with:
           name: screens
