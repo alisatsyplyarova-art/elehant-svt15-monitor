@@ -90,6 +90,6 @@ esptool --chip esp32c3 write_flash 0x10000 monitor_elehant_v3_2_36.ino.bin
 
 ## Если картинка смещена или цвета неверные
 
-Поменяйте `ST7735_INIT` в `monitor_profile.h`. Поворот задаёт `TFT_ROTATION`.
+Поменяйте `ST7735_INIT` в `monitor_profile.h`. Поворот задаёт `TFT_ROTATION`: сейчас 3, то есть на 180° к версиям 3.2.34 и 3.2.35. Прежнее положение: 1.
 
 Шрифт экрана: Roboto Condensed, лицензия в `FONT_LICENSE_OFL.txt`.
